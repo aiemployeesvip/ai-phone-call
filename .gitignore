@@ -1,0 +1,6 @@
+__pycache__/
+*.png
+watcher.env
+profile/
+*.log
+venv/

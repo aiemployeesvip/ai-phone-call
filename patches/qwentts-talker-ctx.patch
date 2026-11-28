@@ -1,0 +1,22 @@
+diff --git a/src/pipeline-tts.cpp b/src/pipeline-tts.cpp
+index 7e64d76..c58275f 100644
+--- a/src/pipeline-tts.cpp
++++ b/src/pipeline-tts.cpp
+@@ -2,6 +2,8 @@
+ // onto the same shared backend, parse all metadata into typed structs,
+ // and provide a structured load-time summary for --load-only mode.
+ 
++#include <cstdlib>
++static int qt_talker_ctx() { const char * e = std::getenv("QWENTTS_CTX"); int v = e ? std::atoi(e) : 0; return v >= 256 ? v : 4096; }
+ #include "pipeline-tts.h"
+ 
+ #include "audio-io.h"
+@@ -254,7 +256,7 @@ bool pipeline_tts_load(PipelineTTS * pt,
+     // max_new_tokens ~ 1500, so 4096 has 60% headroom). Predictor holds
+     // one frame of 16 sub-steps per slot.
+     if (!kv_cache_init(&pt->talker_kv, pt->talker.num_hidden_layers, pt->talker.num_key_value_heads,
+-                       pt->talker.head_dim, 4096, pt->max_batch, pt->backend)) {
++                       pt->talker.head_dim, qt_talker_ctx(), pt->max_batch, pt->backend)) {
+         ggml_backend_sched_free(pt->sched);
+         pt->sched = NULL;
+         pipeline_codec_free(&pt->codec);
