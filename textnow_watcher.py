@@ -418,6 +418,16 @@ class Bot:
             log(f"rate limit: not replying to {who}")
             return
         now_t = time.time()
+        # Your own tools (Phone Studio -> Tools): a text starting with a tool's trigger runs its script.
+        try:
+            import custom_tools
+            tool, arg = custom_tools.match(text)
+        except Exception as e:
+            tool, arg = None, None
+            log(f"custom tools unavailable: {e}")
+        if tool:
+            self.threading.Thread(target=self.run_custom_tool, args=(who, tool, arg), daemon=True).start()
+            return
         # Reach Morgan (the AI Staff app) by starting a text with his name. Hold briefly so an
         # attached picture can be grabbed and sent with it; flush() finishes the hand-off.
         if MORGAN_ON and MORGAN_RE.match(text):
@@ -463,7 +473,19 @@ class Bot:
         else:
             # No more Bonsai chit-chat: anything that isn't a command goes to the AI Staff app, which texts
             # the owner a list of what it can do (and ignores anyone else).
-            self.threading.Thread(target=self.morgan, args=(who, text), daemon=True).start()
+            target = self.morgan if MORGAN_ON else self.chat
+            self.threading.Thread(target=target, args=(who, text), daemon=True).start()
+
+    def run_custom_tool(self, who, tool, arg):
+        import custom_tools
+        if not custom_tools.allowed(who):
+            log(f"tool {tool['name']!r} from {who} refused (not in TOOL_ALLOWED)")
+            self.reply(who, "Sorry, tools can't be started from this number.")
+            return
+        log(f"tool {tool['name']!r} started by {who} with {arg[:80]!r}")
+        ok, out = custom_tools.run(tool, arg, who, via="text")
+        log(f"tool {tool['name']!r} {'done' if ok else 'failed'}: {out[:120]!r}")
+        self.reply(who, out)
 
     # ---- TextNow CAPTCHA: alert a person, pause sending, resend after (we never solve it ourselves)
     def report_captcha(self):
@@ -562,8 +584,10 @@ class Bot:
                 reply = ((json.load(r) or {}).get("reply") or "").strip()
             log(f"morgan replied to {who}: {reply!r}")
         except Exception as e:
-            log(f"morgan error for {who}: {e.__class__.__name__}: {e}")
-            reply = "I couldn't reach Morgan just now. Try again in a moment."
+            log(f"AI Staff not reachable for {who} ({e.__class__.__name__}): answering with the brain instead")
+            if not (image or video):
+                return self.chat(who, text)
+            reply = "I couldn't reach AI Staff just now. Try again in a moment."
         if reply:
             self.reply(who, reply)
 

@@ -99,20 +99,30 @@ issue if your setup differs.
 
 | Tab | What you can do |
 |---|---|
-| 💬 **Chat** | Talk to the brain. Type, or press **Talk** and use your computer's microphone; it can **speak the answers out loud**. It uses tools by itself (time, web search, reading pages, calculator). |
+| 💬 **Chat** | Talk to the brain. Type, or turn on **🎙 Voice mode**: it listens all the time, sends when you pause, and **speaks the answer while it's still being written** (sentence by sentence). It uses tools by itself. |
 | 🖥 **Servers** | Brain, voice, ears and the phone bridge: running or not, port, model, **Start / Stop / Restart**, and each one's log. |
 | 🧠 **Brain** | Your GGUF models, and **search Hugging Face** for any other (Qwen, Llama, Gemma, Bonsai…). Download with a progress bar, then **Use** it. |
 | 🔊 **Voice** | Qwen3-TTS named voices or clone mode, **any Piper voice** from Hugging Face (hundreds, 40+ languages), or your own OpenAI-style server. Drag-and-drop **voice cloning**, **Test** and **Use for calls**. |
 | 👂 **Ears** | Nemotron (built in), **any faster-whisper model** from Hugging Face, or your own server. |
-| 🛠 **Tools** | Switch each tool the brain may use on or off, and see every time it used one. |
+| 🛠 **Tools** | **Make your own tools:** a Python or shell script started by any trigger you pick (`/weather`, `...`, `*`, `!todo`…). Plus the built-in tools, and a **text log** of every text, call and tool run. |
 
 | Servers | Brain from Hugging Face |
 |---|---|
 | ![Servers tab](docs/servers.png) | ![Brain tab](docs/brain.png) |
 
-| Voices (Piper search) | Tools |
+| Voice mode (listening, then speaking) | Your own tools + text log |
 |---|---|
-| ![Voice tab](docs/voice.png) | ![Tools tab](docs/tools.png) |
+| ![Voice mode](docs/voice-mode.png) | ![Tools tab](docs/tools.png) |
+
+### Your own tools (text a trigger, run a script)
+
+In **Tools → Make your own tool**, give it a name, a **trigger**, a one-line description and a script. A text that starts with the
+trigger runs it: `/weather Denver` runs the `/weather` tool with `Denver` as its input, and whatever the script prints is texted back.
+The input is on stdin and in `$INPUT`; `$SENDER` is the number that texted. The same trigger works in the chat, and the brain can
+use your tools on its own (it reads the description). **Test** runs it right away.
+
+Tools run code on your computer, so **by text they only run for numbers you allow** (*Who can start your tools by text*, saved as
+`TOOL_ALLOWED`). Empty means nobody by text; `anyone` opens them to every texter, so only do that for harmless tools.
 
 Piper voices and Whisper ears run through `voice_bridge.py`, which serves the same API as the built-in engines, so
 calls work the same whichever you pick. Phone Studio installs `piper-tts` or `faster-whisper` the first time you choose
@@ -135,6 +145,8 @@ writes down what's said with the ears (or you type it), and the clone is ready i
 | `CALL_SINK`, `BOT_SINK` | call audio devices (see above) |
 | `OWL_ALLOWED`, `TEXTNOW_OWL_TASKS` | who may run desktop tasks by text (with [GUI-Owl Agent](https://github.com/aiemployeesvip/gui-owl-agent)) |
 | `TEXTNOW_WEBHOOK` | also POST every event to this URL ([AI Staff](https://github.com/aiemployeesvip/ai-staff-app) uses this) |
+| `TOOL_ALLOWED` | numbers allowed to start your tools by text (or `anyone`); empty = nobody |
+| `MORGAN_ON` | `1` = hand normal texts to AI Staff first (falls back to the brain if it isn't running); `0` = the brain answers |
 
 ## Files
 
@@ -144,6 +156,7 @@ writes down what's said with the ears (or you type it), and the clone is ready i
 | `textnow_watcher.py` | the engine: reads texts, answers them, takes calls |
 | `phone_studio.py` + `.html` | the control panel: chat, servers, brain/voice/ears from Hugging Face, tools, TextNow switch |
 | `voice_bridge.py` | runs Piper voices and Whisper ears behind the built-in engines' API |
+| `custom_tools.py` | your own trigger-started tools (stored in `custom_tools/`) |
 | `call_audio.py` | call audio in/out on Windows and macOS (Linux uses PulseAudio) |
 | `call-audio-setup.sh` | Linux virtual audio devices for calls |
 | `setup_models.py` / `start_models.py` | download / start the model servers on any OS |

@@ -25,6 +25,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+import custom_tools
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -43,6 +44,7 @@ ENV_FILE = os.path.join(HERE, "watcher.env")
 ENGINES = os.path.join(HERE, "engines.json")
 STATE = os.path.join(HERE, "studio.json")
 LOGS = os.path.join(os.path.expanduser("~"), ".cache", "ai-models")
+TEXTNOW_DIR = os.environ.get("TEXTNOW_DIR") or os.path.join(os.path.expanduser("~"), ".local", "share", "textnow-app")
 BRAIN = "http://127.0.0.1:8082"
 SERVERS = {"brain": 8082, "voice": 8083, "ears": 8084}
 MAX_CLONE_SECS = 20
@@ -483,10 +485,47 @@ def tools_enabled():
     return {**TOOL_DEFAULTS, **load(STATE, {}).get("tools", {})}
 
 
+def text_log(n=60):
+    """Recent texts/calls (from the watcher's events.jsonl) merged with custom-tool runs, newest first."""
+    rows = []
+    try:
+        with open(os.path.join(TEXTNOW_DIR, "events.jsonl"), errors="replace") as f:
+            lines = f.readlines()[-200:]
+        for l in lines:
+            try:
+                e = json.loads(l)
+            except ValueError:
+                continue
+            kind = e.get("type")
+            if kind == "text":
+                rows.append({"at": e.get("time", "")[:19].replace("T", " "), "kind": "in", "who": e.get("from", ""), "text": e.get("text", "")})
+            elif kind == "sent":
+                rows.append({"at": e.get("time", "")[:19].replace("T", " "), "kind": "out", "who": e.get("to", ""), "text": e.get("text", "")})
+            elif kind in ("call", "call_ended"):
+                rows.append({"at": e.get("time", "")[:19].replace("T", " "), "kind": "call", "who": e.get("from", ""), "text": e.get("detail") or e.get("why") or "call"})
+    except OSError:
+        pass
+    for r in custom_tools.recent(100):
+        rows.append({"at": r["at"], "kind": "tool", "who": r.get("who") or r.get("via"), "text": f"{r['tool']}({r['input']}) -> {r['output']}", "ok": r["ok"]})
+    return sorted(rows, key=lambda r: r["at"], reverse=True)[:n]
+
+
 def chat(messages, use_tools=True):
+    last = (messages[-1].get("content") if messages else "") or ""
+    tool, arg = custom_tools.match(last)
+    if tool:   # your own trigger typed in the chat: run the script directly
+        ok, out = custom_tools.run(tool, arg, "chat", via="chat")
+        used = [{"name": tool["name"], "args": json.dumps({"input": arg}), "result": out[:400]}]
+        tool_log.append({"at": time.strftime("%H:%M:%S"), **used[0]})
+        return {"reply": out, "tools": used}
     on = [n for n, v in tools_enabled().items() if v] if use_tools else []
     specs = [{"type": "function", "function": {"name": n, "description": TOOLS[n][1],
               "parameters": {"type": "object", "properties": TOOLS[n][2], "required": list(TOOLS[n][2])}}} for n in on]
+    mine = [t for t in custom_tools.load() if t.get("enabled")] if use_tools else []
+    for t in mine:   # your own tools, offered to the brain as "my_<name>"
+        specs.append({"type": "function", "function": {"name": "my_" + t["name"], "description": t["description"] or f"Run the {t['name']} script.",
+                      "parameters": {"type": "object", "properties": {"input": {"type": "string", "description": "what to pass to the script"}}, "required": []}}})
+    mine = {"my_" + t["name"]: t for t in mine}
     msgs = [{"role": "system", "content": "You are a helpful assistant. Keep answers short and friendly. Use tools only when they help, "
                                           "at most a few times, then answer."}] + list(messages)
     used = []
@@ -505,7 +544,10 @@ def chat(messages, use_tools=True):
             name = c["function"]["name"]
             try:
                 args = json.loads(c["function"].get("arguments") or "{}")
-                result = TOOLS[name][0](args) if name in on else "That tool is turned off."
+                if name in mine:
+                    result = custom_tools.run(mine[name], str(args.get("input", "")), "brain", via="brain")[1]
+                else:
+                    result = TOOLS[name][0](args) if name in on else "That tool is turned off."
             except Exception as e:
                 result = f"Error: {e}"
             used.append({"name": name, "args": c["function"].get("arguments"), "result": str(result)[:400]})
@@ -513,6 +555,76 @@ def chat(messages, use_tools=True):
             del tool_log[:-100]
             msgs.append({"role": "tool", "tool_call_id": c.get("id", name), "content": str(result)})
     return {"reply": "(no answer)", "tools": used}
+
+
+def chat_stream(messages, use_tools=True):
+    """Like chat(), but yields events as they happen: {"type": "tool"|"delta"|"done"|"error", ...}.
+    The brain's words stream out token by token (so the page can start speaking the first sentence right away)."""
+    last = (messages[-1].get("content") if messages else "") or ""
+    tool, arg = custom_tools.match(last)
+    if tool:
+        ok, out = custom_tools.run(tool, arg, "chat", via="chat")
+        yield {"type": "tool", "name": tool["name"], "args": json.dumps({"input": arg}), "result": out[:400]}
+        yield {"type": "delta", "text": out}
+        yield {"type": "done"}
+        return
+    on = [n for n, v in tools_enabled().items() if v] if use_tools else []
+    specs = [{"type": "function", "function": {"name": n, "description": TOOLS[n][1],
+              "parameters": {"type": "object", "properties": TOOLS[n][2], "required": list(TOOLS[n][2])}}} for n in on]
+    mine = [t for t in custom_tools.load() if t.get("enabled")] if use_tools else []
+    for t in mine:
+        specs.append({"type": "function", "function": {"name": "my_" + t["name"], "description": t["description"] or f"Run the {t['name']} script.",
+                      "parameters": {"type": "object", "properties": {"input": {"type": "string"}}, "required": []}}})
+    mine = {"my_" + t["name"]: t for t in mine}
+    msgs = [{"role": "system", "content": "You are a helpful assistant. Keep answers short, friendly and easy to say out loud. "
+                                          "Use tools only when they help, at most a few times, then answer."}] + list(messages)
+    for rnd in range(7):
+        final = rnd == 6
+        body = {"messages": msgs + ([{"role": "user", "content": "That's enough research: answer now with what you found."}] if final else []),
+                "max_tokens": 700, "temperature": 0.7, "stream": True}
+        if specs and not final:
+            body["tools"] = specs
+        req = urllib.request.Request(f"{BRAIN}/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
+        text, calls = "", {}
+        with urllib.request.urlopen(req, timeout=300) as r:
+            for raw in r:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data:") or line == "data: [DONE]":
+                    continue
+                try:
+                    d = json.loads(line[5:]).get("choices", [{}])[0].get("delta", {})
+                except ValueError:
+                    continue
+                if d.get("content"):
+                    text += d["content"]
+                    yield {"type": "delta", "text": d["content"]}
+                for tc in d.get("tool_calls") or []:   # tool calls arrive in pieces: put them back together
+                    c = calls.setdefault(tc.get("index", 0), {"id": "", "name": "", "arguments": ""})
+                    c["id"] = tc.get("id") or c["id"]
+                    f = tc.get("function") or {}
+                    c["name"] += f.get("name") or ""
+                    c["arguments"] += f.get("arguments") or ""
+        if not calls:
+            yield {"type": "done"}
+            return
+        tcs = [{"id": c["id"] or f"call{i}", "type": "function", "function": {"name": c["name"], "arguments": c["arguments"] or "{}"}} for i, c in sorted(calls.items())]
+        msgs.append({"role": "assistant", "content": text, "tool_calls": tcs})
+        for c in tcs:
+            name = c["function"]["name"]
+            try:
+                args = json.loads(c["function"]["arguments"] or "{}")
+                if name in mine:
+                    result = custom_tools.run(mine[name], str(args.get("input", "")), "brain", via="brain")[1]
+                else:
+                    result = TOOLS[name][0](args) if name in on else "That tool is turned off."
+            except Exception as e:
+                result = f"Error: {e}"
+            ev = {"name": name, "args": c["function"]["arguments"], "result": str(result)[:400]}
+            tool_log.append({"at": time.strftime("%H:%M:%S"), **ev})
+            del tool_log[:-100]
+            yield {"type": "tool", **ev}
+            msgs.append({"role": "tool", "tool_call_id": c["id"], "content": str(result)})
+    yield {"type": "done"}
 
 
 # ------------------------------------------------------------------ web server
@@ -565,7 +677,10 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/piper/local":
                 return self.send(sorted(f[:-5] for f in os.listdir(PIPER) if f.endswith(".onnx")) if os.path.isdir(PIPER) else [])
             if p == "/api/tools":
-                return self.send({"tools": [{"name": n, "about": TOOLS[n][1], "on": v} for n, v in tools_enabled().items()], "log": tool_log[-40:]})
+                return self.send({"tools": [{"name": n, "about": TOOLS[n][1], "on": v} for n, v in tools_enabled().items()], "log": tool_log[-40:],
+                                  "mine": custom_tools.load(), "allowed": read_env().get("TOOL_ALLOWED", "")})
+            if p == "/api/textlog":
+                return self.send(text_log())
         except Exception as e:
             return self.send({"error": str(e)[:300]}, 500)
         self.send({"error": "not found"}, 404)
@@ -580,6 +695,19 @@ class H(BaseHTTPRequestHandler):
             b = json.loads(self.raw() or b"{}")
             if p == "/api/chat":
                 return self.send(chat(b.get("messages", []), b.get("tools", True)))
+            if p == "/api/chat/stream":   # newline-delimited JSON events, sent as they happen
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-ndjson")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                try:
+                    for ev in chat_stream(b.get("messages", []), b.get("tools", True)):
+                        self.wfile.write((json.dumps(ev) + "\n").encode())
+                        self.wfile.flush()
+                except Exception as e:
+                    self.wfile.write((json.dumps({"type": "error", "message": str(e)[:300]}) + "\n").encode())
+                self.close_connection = True
+                return
             if p == "/api/speak":
                 return self.send(speak(b.get("text") or "Hi, thanks for calling. How can I help you today?", b.get("name")), ctype="audio/wav")
             if p == "/api/textnow":
@@ -608,6 +736,20 @@ class H(BaseHTTPRequestHandler):
                     http("DELETE", f"http://127.0.0.1:8083/v1/audio/voices/{name}")
                 except Exception:
                     pass
+                return self.send({"ok": True})
+            if p == "/api/mytool/save":
+                return self.send(custom_tools.save(b))
+            if p == "/api/mytool/delete":
+                custom_tools.delete(b["name"])
+                return self.send({"ok": True})
+            if p == "/api/mytool/test":
+                t = custom_tools.save(b) if b.get("code") is not None else next(x for x in custom_tools.load() if x["name"] == b["name"])
+                ok, out = custom_tools.run(t, str(b.get("input", "")), "test", via="test")
+                return self.send({"ok": ok, "output": out})
+            if p == "/api/mytool/allowed":
+                v = re.sub(r"[^0-9,+ a-zA-Z()-]", "", str(b.get("value", ""))).strip()
+                set_env("TOOL_ALLOWED", v or None)
+                restart_watcher()
                 return self.send({"ok": True})
             if p == "/api/tools":
                 st = load(STATE, {})

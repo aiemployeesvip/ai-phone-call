@@ -44,11 +44,15 @@ label.l{display:block;margin-top:10px;font-size:14px}
 </header>
 <main>
 <section class="tab on" id="t-chat"><div class="card">
-  <div id="msgs"><div class="msg ai">Hi! Ask me anything. I'm the same brain that answers your phone.</div></div>
-  <div class="row" style="margin-top:10px"><input type="text" id="say" class="grow" placeholder="Type a message, or hold the mic button and talk">
-    <button class="b" id="mic" title="Click to start talking, click again to send">🎤 Talk</button><button class="b go" id="send">Send</button></div>
-  <div class="row muted" style="margin-top:8px"><label><input type="checkbox" id="speakOn" checked> 🔊 Speak answers out loud</label>
+  <div id="msgs"><div class="msg ai">Hi! Ask me anything. I'm the same brain that answers your phone. Turn on <b>Voice mode</b> to just talk.</div></div>
+  <div class="row" style="margin-top:10px"><input type="text" id="say" class="grow" placeholder="Type a message, or turn on Voice mode and just talk">
+    <button class="b go" id="send">Send</button></div>
+  <div class="row muted" style="margin-top:8px">
+    <label class="switch" title="Always listening: it sends when you stop talking, and speaks the answer as it's written"><input type="checkbox" id="voiceMode"> 🎙 Voice mode</label>
+    <span id="vstate" class="muted"></span>
+    <label><input type="checkbox" id="speakOn" checked> 🔊 Speak answers out loud</label>
     <label><input type="checkbox" id="toolsOn" checked> 🛠 Let it use tools</label><button class="b" id="clear">Clear chat</button></div>
+  <p class="muted" style="margin:8px 0 0">Your own tools work here too: start a message with a tool's trigger (see the Tools tab).</p>
 </div></section>
 
 <section class="tab" id="t-servers"><div class="card"><h2>Servers</h2>
@@ -84,8 +88,28 @@ label.l{display:block;margin-top:10px;font-size:14px}
   <div class="card"><h2>Use your own speech-to-text server</h2><p class="muted">Needs <code>/v1/audio/transcriptions</code> (and <code>/v1/audio/transcriptions/realtime</code> for phone calls).</p>
     <div class="row"><input type="url" id="eurl" class="grow" placeholder="http://127.0.0.1:9000"><button class="b" id="ecustom">Use it</button></div></div></section>
 
-<section class="tab" id="t-tools"><div class="card"><h2>Tools the brain can use</h2><p class="muted">In the chat, the brain decides by itself when a tool helps. Turn off anything you don't want it to touch.</p><div class="list" id="tools"></div></div>
-  <div class="card"><h2>What it used</h2><div class="list" id="toollog"><div class="muted">Nothing yet. Ask the chat "what time is it?" or "search the web for…".</div></div></div></section>
+<section class="tab" id="t-tools">
+  <div class="card"><h2>Make your own tool</h2>
+    <p class="muted">A tool is a small script started by a <b>trigger</b> at the start of a text, like <code>/weather</code>, <code>...</code>, <code>*</code>,
+      <code>!todo</code>, any key or word you like. Whatever comes after the trigger is the script's input; whatever the script prints is texted back.
+      Example: trigger <code>/weather</code>, then text <code>/weather Denver</code>. The brain can use your tools in the chat too.</p>
+    <div class="row"><label class="l grow" style="margin:0">Name<input type="text" id="tName" placeholder="weather"></label>
+      <label class="l" style="margin:0;width:180px">Trigger<input type="text" id="tTrig" placeholder="/weather"></label>
+      <label class="l" style="margin:0;width:150px">Language<select id="tLang"><option value="python">Python</option><option value="shell">Shell command</option></select></label></div>
+    <label class="l">What it does <span class="muted">(the brain reads this to decide when to use it)</span><input type="text" id="tDesc" placeholder="Get the weather for a city"></label>
+    <label class="l">Script<textarea id="tCode" rows="11" spellcheck="false" style="font:13px/1.5 ui-monospace,monospace"></textarea></label>
+    <div class="row" style="margin-top:8px"><input type="text" id="tInput" class="grow" placeholder="Test input, e.g. Denver"><button class="b" id="tTest">▶ Test</button><button class="b go" id="tSave">Save tool</button><button class="b" id="tNew">New</button></div>
+    <pre id="tOut" style="margin-top:8px" hidden></pre></div>
+  <div class="card"><h2>Your tools</h2><div class="list" id="mine"><div class="muted">None yet. Make one above.</div></div>
+    <h3>Who can start your tools by text</h3>
+    <p class="muted">Tools run code on this computer, so by text they only work for numbers you list (comma-separated). Empty = nobody by text
+      (they still work in the chat here). <code>anyone</code> lets every texter use them, so only do that for harmless tools.</p>
+    <div class="row"><input type="text" id="tAllowed" class="grow" placeholder="e.g. 555-123-4567, 555-987-6543"><button class="b" id="tAllowedSave">Save</button></div></div>
+  <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Text log</h2><button class="b" id="tlRefresh">Refresh</button></div>
+    <p class="muted">Texts in and out, calls, and every time a tool ran (newest first).</p><div class="list" id="textlog" style="max-height:420px;overflow:auto"></div></div>
+  <div class="card"><h2>Built-in tools the brain can use</h2><p class="muted">In the chat, the brain decides by itself when a tool helps. Turn off anything you don't want it to touch.</p><div class="list" id="tools"></div></div>
+  <div class="card"><h2>What it used</h2><div class="list" id="toollog"><div class="muted">Nothing yet. Ask the chat "what time is it?" or "search the web for…".</div></div></div>
+</section>
 </main>
 <script>
 const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -108,23 +132,51 @@ async function srv(name,action){const btns=document.querySelectorAll('#srvs butt
   try{await api('/api/server',{name,action})}catch(e){say(e)}status();loadLog()}
 async function loadLog(){const r=await api('/api/log?name='+$('logname').value);$('log').textContent=r.text;$('log').scrollTop=1e9}
 $('logname').onchange=loadLog;
-// ---- chat
-let history=[],rec=null,chunks=[];
+// ---- chat (streams the answer; speaks it sentence by sentence; voice mode listens all the time)
+let history=[],busy=false;
 const md=t=>esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/(^|\s)\*(\S[^*]*?)\*(?=\s|$)/g,'$1<i>$2</i>').replace(/`([^`]+)`/g,'<code>$1</code>').replace(/(https?:\/\/[^\s<)]+)/g,'<a href="$1" target="_blank" rel="noopener">$1</a>');
 function bubble(cls,text){const d=document.createElement('div');d.className='msg '+cls;if(cls==='ai')d.innerHTML=md(text);else d.textContent=text;$('msgs').append(d);$('msgs').scrollTop=1e9;return d}
-async function send(text){text=(text??$('say').value).trim();if(!text)return;$('say').value='';bubble('me',text);history.push({role:'user',content:text});
-  const wait=bubble('ai','…');$('send').disabled=true;
-  try{const r=await api('/api/chat',{messages:history.slice(-16),tools:$('toolsOn').checked});wait.remove();
-    for(const t of r.tools){const n=document.createElement('div');n.className='toolnote';n.textContent=`🛠 used ${t.name} ${t.args&&t.args!=='{}'?t.args:''}`;$('msgs').append(n)}
-    bubble('ai',r.reply);history.push({role:'assistant',content:r.reply});if($('speakOn').checked&&r.reply)play(r.reply)}
-  catch(e){wait.textContent='⚠ '+e.message}finally{$('send').disabled=false}}
-async function play(text){try{const b=await api('/api/speak',{text});const a=new Audio(URL.createObjectURL(b));a.play()}catch(e){console.warn(e)}}
-$('send').onclick=()=>send();$('say').onkeydown=e=>{if(e.key==='Enter')send()};$('clear').onclick=()=>{history=[];$('msgs').innerHTML=''};
-$('mic').onclick=async()=>{if(rec){rec.stop();return}
-  try{const s=await navigator.mediaDevices.getUserMedia({audio:true});rec=new MediaRecorder(s);chunks=[];rec.ondataavailable=e=>chunks.push(e.data);
-    rec.onstop=async()=>{s.getTracks().forEach(t=>t.stop());rec=null;$('mic').classList.remove('rec');$('mic').textContent='🎤 Talk';
-      $('mic').disabled=true;try{const r=await api('/api/listen',new Blob(chunks),true);if(r.text)send(r.text);else say('I didn\'t catch that.')}catch(e){say(e)}finally{$('mic').disabled=false}};
-    rec.start();$('mic').classList.add('rec');$('mic').textContent='⏹ Send';}catch(e){say('Microphone: '+e.message)}};
+// speech queue: each sentence is turned into audio as soon as it's written, and played in order
+const speech={q:[],playing:false,
+  add(text){text=text.replace(/[*_`#>]/g,'').trim();if(!text||!$('speakOn').checked)return;
+    const p=api('/api/speak',{text}).catch(()=>null);this.q.push(p);if(!this.playing)this.next()},
+  async next(){const p=this.q.shift();if(!p){this.playing=false;vsetState();return}this.playing=true;vsetState();
+    const b=await p;if(!b){return this.next()}const a=new Audio(URL.createObjectURL(b));a.onended=a.onerror=()=>this.next();a.play().catch(()=>this.next())},
+  stop(){this.q=[];this.playing=false}};
+async function send(text){text=(text??$('say').value).trim();if(!text||busy)return;$('say').value='';bubble('me',text);history.push({role:'user',content:text});
+  busy=true;vsetState();$('send').disabled=true;const out=bubble('ai','…');let full='',spoken=0;
+  try{const r=await fetch('/api/chat/stream',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:history.slice(-16),tools:$('toolsOn').checked})});
+    const reader=r.body.getReader(),dec=new TextDecoder();let buf='';
+    for(;;){const {value,done}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
+      while((i=buf.indexOf('\n'))>=0){const line=buf.slice(0,i);buf=buf.slice(i+1);if(!line.trim())continue;const e=JSON.parse(line);
+        if(e.type==='tool'){const n=document.createElement('div');n.className='toolnote';n.textContent=`🛠 used ${e.name} ${e.args&&e.args!=='{}'?e.args:''}`;$('msgs').insertBefore(n,out)}
+        else if(e.type==='delta'){full+=e.text;out.innerHTML=md(full);$('msgs').scrollTop=1e9;
+          // speak each finished sentence right away
+          const rest=full.slice(spoken),m=rest.match(/^[\s\S]*?[.!?](\s|$)|^[\s\S]*?\n/);if(m&&m[0].trim().length>2){speech.add(m[0]);spoken+=m[0].length}}
+        else if(e.type==='error'){full+=`\n⚠ ${e.message}`;out.innerHTML=md(full)}}}
+    if(full.slice(spoken).trim())speech.add(full.slice(spoken));if(!full)out.textContent='(no answer)';history.push({role:'assistant',content:full})}
+  catch(e){out.textContent='⚠ '+e.message}finally{busy=false;$('send').disabled=false;vsetState()}}
+$('send').onclick=()=>send();$('say').onkeydown=e=>{if(e.key==='Enter')send()};$('clear').onclick=()=>{history=[];speech.stop();$('msgs').innerHTML=''};
+// voice mode: always listening; a short pause after you talk sends it; it doesn't listen while it's speaking (so it won't hear itself)
+const voice={on:false,stream:null,ctx:null,an:null,rec:null,chunks:[],talking:false,quietSince:0,startedAt:0,floor:0.01};
+function vsetState(){if(!voice.on){$('vstate').textContent='';return}
+  $('vstate').textContent=speech.playing?'🔊 speaking…':busy?'💭 thinking…':voice.talking?'🔴 hearing you…':'👂 listening…'}
+async function voiceOn(){try{voice.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}
+  catch(e){$('voiceMode').checked=false;return say('Microphone: '+e.message)}
+  voice.ctx=new AudioContext();voice.an=voice.ctx.createAnalyser();voice.an.fftSize=2048;voice.ctx.createMediaStreamSource(voice.stream).connect(voice.an);
+  voice.on=true;vsetState();loop()}
+function voiceOff(){voice.on=false;try{voice.rec?.state==='recording'&&voice.rec.stop()}catch{}voice.stream?.getTracks().forEach(t=>t.stop());voice.ctx?.close();voice.rec=null;vsetState()}
+function loop(){if(!voice.on)return;const d=new Float32Array(voice.an.fftSize);voice.an.getFloatTimeDomainData(d);
+  const rms=Math.sqrt(d.reduce((a,x)=>a+x*x,0)/d.length),now=performance.now(),blocked=busy||speech.playing;
+  if(!voice.talking)voice.floor=voice.floor*0.95+rms*0.05;                       // learn the room's background noise
+  const loud=rms>Math.max(0.015,voice.floor*3);
+  if(!blocked&&!voice.talking&&loud){voice.talking=true;voice.startedAt=now;voice.chunks=[];
+    voice.rec=new MediaRecorder(voice.stream);voice.rec.ondataavailable=e=>voice.chunks.push(e.data);voice.rec.onstop=heard;voice.rec.start();vsetState()}
+  if(voice.talking){if(loud)voice.quietSince=0;else if(!voice.quietSince)voice.quietSince=now;
+    if(voice.quietSince&&now-voice.quietSince>800){voice.talking=false;voice.quietSince=0;const long=now-voice.startedAt>600;voice.rec.long=long;voice.rec.stop();vsetState()}}
+  requestAnimationFrame(loop)}
+async function heard(){if(!this.long||!voice.on)return;try{const r=await api('/api/listen',new Blob(voice.chunks),true);if(r.text&&r.text.replace(/[^a-z0-9]/gi,'').length>1)send(r.text)}catch(e){console.warn(e)}}
+$('voiceMode').onchange=()=>$('voiceMode').checked?voiceOn():voiceOff();
 // ---- brain
 async function loadBrains(){const L=await api('/api/brains'),cur=st.servers?.brain?.model||'';
   $('brains').innerHTML=L.map(b=>`<div><div><b>${esc(b.name)}</b>${cur===b.name?'<span class="tag">in use</span>':''}<div class="muted">${b.gb} GB</div></div>${cur===b.name?'':`<button class="b go" onclick="useBrain(this,'${esc(b.path.replace(/\\/g,'\\\\'))}')">Use</button>`}</div>`).join('')||'<div class="muted">None yet. Add one below.</div>'}
@@ -175,8 +227,35 @@ $('esearch').onclick=async()=>{$('eres').innerHTML='<div class="muted">Searching
 $('eq').onkeydown=e=>{if(e.key==='Enter')$('esearch').click()};
 $('ecustom').onclick=e=>useEars(e.target,{engine:'custom',url:$('eurl').value});
 // ---- tools
-async function loadTools(){const r=await api('/api/tools');
+const TEMPLATES={python:`import os, sys
+
+text = sys.stdin.read().strip()      # what came after the trigger (also in os.environ["INPUT"])
+sender = os.environ.get("SENDER", "")  # the number that texted (or "chat")
+
+# Do anything here: call a website, read a file, control a smart plug...
+# Whatever you print is sent back.
+print(f"You said: {text}")
+`,shell:`echo "You said: $INPUT"`};
+function newTool(){$('tName').value='';$('tTrig').value='';$('tDesc').value='';$('tLang').value='python';$('tCode').value=TEMPLATES.python;$('tOut').hidden=true}
+$('tNew').onclick=newTool;$('tLang').onchange=()=>{const c=$('tCode').value.trim();if(!c||Object.values(TEMPLATES).some(t=>t.trim()===c))$('tCode').value=TEMPLATES[$('tLang').value]};
+const spec=()=>({name:$('tName').value,trigger:$('tTrig').value,description:$('tDesc').value,lang:$('tLang').value,code:$('tCode').value,enabled:true});
+$('tSave').onclick=async()=>{try{await api('/api/mytool/save',spec());loadTools()}catch(e){say(e)}};
+$('tTest').onclick=async()=>{$('tOut').hidden=false;$('tOut').textContent='Running…';try{const r=await api('/api/mytool/test',{...spec(),input:$('tInput').value});$('tOut').textContent=(r.ok?'':'✗ ')+r.output;loadTools()}catch(e){$('tOut').textContent='✗ '+e.message}};
+$('tAllowedSave').onclick=()=>api('/api/mytool/allowed',{value:$('tAllowed').value}).then(()=>loadTools()).catch(say);
+function editTool(t){$('tName').value=t.name;$('tTrig').value=t.trigger;$('tDesc').value=t.description;$('tLang').value=t.lang;$('tCode').value=t.code;$('tName').scrollIntoView({behavior:'smooth',block:'center'})}
+async function toggleTool(t,on){await api('/api/mytool/save',{...t,enabled:on})}
+async function loadTextLog(){const L=await api('/api/textlog'),icon={in:'📩',out:'📤',call:'📞',tool:'🛠'};
+  $('textlog').innerHTML=L.map(r=>`<div><div><span>${icon[r.kind]||''} <b>${esc(r.who)}</b> <span class="muted">${esc(r.at)}</span></span><div class="${r.kind==='tool'&&!r.ok?'warn':'muted'}">${esc(r.text)}</div></div></div>`).join('')||'<div class="muted">No texts yet.</div>'}
+$('tlRefresh').onclick=loadTextLog;
+let myTools=[];
+async function loadTools(){const r=await api('/api/tools');myTools=r.mine;
+  $('mine').innerHTML=r.mine.map((t,i)=>`<div><div><b><code>${esc(t.trigger)}</code> ${esc(t.name)}</b> <span class="muted">${t.lang}</span><div class="muted">${esc(t.description)||'—'}</div></div>
+    <div class="row"><label class="switch" style="border:0"><input type="checkbox" ${t.enabled?'checked':''} onchange="toggleTool(myTools[${i}],this.checked)"></label>
+    <button class="b" onclick="editTool(myTools[${i}])">Edit</button><button class="b" onclick="if(confirm('Delete ${esc(t.name)}?'))api('/api/mytool/delete',{name:'${esc(t.name)}'}).then(loadTools)">Delete</button></div></div>`).join('')||'<div class="muted">None yet. Make one above.</div>';
+  if(document.activeElement!==$('tAllowed'))$('tAllowed').value=r.allowed;
   $('tools').innerHTML=r.tools.map(t=>`<div><div><b>${esc(t.name.replace(/_/g,' '))}</b><div class="muted">${esc(t.about)}</div></div><label class="switch" style="border:0"><input type="checkbox" ${t.on?'checked':''} onchange="api('/api/tools',{name:'${t.name}',on:this.checked})"></label></div>`).join('');
-  if(r.log.length)$('toollog').innerHTML=r.log.slice().reverse().map(l=>`<div><div><b>${esc(l.name)}</b> <span class="muted">${esc(l.at)} ${esc(l.args)}</span><div class="muted">${esc(l.result)}</div></div></div>`).join('')}
+  if(r.log.length)$('toollog').innerHTML=r.log.slice().reverse().map(l=>`<div><div><b>${esc(l.name)}</b> <span class="muted">${esc(l.at)} ${esc(l.args)}</span><div class="muted">${esc(l.result)}</div></div></div>`).join('');
+  loadTextLog()}
+if(!$('tCode').value)newTool();
 status();setInterval(status,4000);
 </script></body></html>
