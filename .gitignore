@@ -4,3 +4,4 @@ watcher.env
 profile/
 *.log
 venv/
+voices/

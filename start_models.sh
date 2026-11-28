@@ -26,8 +26,13 @@ BONSAI_PORT=8082
 
 TTS_SERVER="$HOME/qwentts.cpp/build/tts-server"
 # CustomVoice = fixed named speakers (same voice every sentence). The bot asks for TTS_VOICE.
-TTS_MODEL="$HOME/qwentts.cpp/models/qwen-talker-0.6b-customvoice-Q4_K_M.gguf"
-[ -f "$TTS_MODEL" ] || TTS_MODEL="$HOME/qwentts.cpp/models/qwen-talker-0.6b-base-Q4_K_M.gguf"   # fallback
+# TTS_VOICE_MODE=clone loads the Base talker, which can clone voices (Phone Studio); the default has built-in voices
+if [ "${TTS_VOICE_MODE:-}" = "clone" ]; then
+    TTS_MODEL="$HOME/qwentts.cpp/models/qwen-talker-0.6b-base-Q4_K_M.gguf"
+else
+    TTS_MODEL="$HOME/qwentts.cpp/models/qwen-talker-0.6b-customvoice-Q4_K_M.gguf"
+    [ -f "$TTS_MODEL" ] || TTS_MODEL="$HOME/qwentts.cpp/models/qwen-talker-0.6b-base-Q4_K_M.gguf"   # fallback
+fi
 TTS_CODEC="$HOME/qwentts.cpp/models/qwen-tokenizer-12hz-Q4_K_M.gguf"
 TTS_PORT=8083
 TTS_CTX=1024             # talker cache size (needs the qt_talker_ctx patch); 1024 = ~80 s of speech per request
@@ -124,7 +129,7 @@ esac
 # Disabled so it does NOT auto-start and hog the GPU. The Pinkie VTuber needs the full 8GB for its
 # voice on :8085, and Bonsai (~6.4GB) would make it run out of memory on boot.
 # Re-enable any time with:  ENABLE_BONSAI=1 ./start_models.sh
-if [ "${ENABLE_BONSAI:-0}" != "1" ]; then
+if [ "${ENABLE_BONSAI:-1}" != "1" ]; then
     echo "Bonsai (:8082) auto-start is OFF (set ENABLE_BONSAI=1 to turn it back on)."
 elif healthy "$BONSAI_PORT"; then
     echo "Bonsai is already running on port $BONSAI_PORT."
@@ -164,7 +169,7 @@ fi
 # ---------- 2. the TextNow voice (Qwen3-TTS :8083) — OFF by default ----------
 # Disabled so it does NOT auto-start (frees ~1.2 GB of GPU; the Pinkie VTuber runs its own
 # voice on :8085). Re-enable any time with:  ENABLE_TEXTNOW_VOICE=1 ./start_models.sh
-if [ "${ENABLE_TEXTNOW_VOICE:-0}" != "1" ]; then
+if [ "${ENABLE_TEXTNOW_VOICE:-1}" != "1" ]; then
     echo "TextNow voice (:8083) auto-start is OFF (set ENABLE_TEXTNOW_VOICE=1 to turn it back on)."
 elif [ ! -x "$TTS_SERVER" ] || [ ! -f "$TTS_MODEL" ]; then
     echo "Voice (Qwen3-TTS) not installed at $TTS_SERVER - skipping it."
@@ -180,6 +185,16 @@ else
         echo "Starting the voice on the CPU's fast cores instead (slower, about real time)..."
         start_tts CPU && echo "Voice is up on the CPU." || echo "Voice didn't start - see $LOGDIR/tts.log"
     fi
+fi
+# Cloned voices (Phone Studio) live in voices/; the voice server forgets them on restart, so put them back.
+VOICE_DIR="${VOICE_DIR:-$HOME/.local/share/textnow-app/voices}"
+if answers "$TTS_PORT" && ls "$VOICE_DIR"/*.wav >/dev/null 2>&1; then
+    for w in "$VOICE_DIR"/*.wav; do
+        n=$(basename "$w" .wav); t=""; [ -f "${w%.wav}.txt" ] && t=$(cat "${w%.wav}.txt")
+        python3 -c 'import base64,json,sys; print(json.dumps({"name":sys.argv[1],"ref_text":sys.argv[2],"wav_b64":base64.b64encode(open(sys.argv[3],"rb").read()).decode()}))' "$n" "$t" "$w" \
+            | curl -s -m 120 -X POST -H "Content-Type: application/json" --data-binary @- "http://127.0.0.1:$TTS_PORT/v1/audio/voices" >/dev/null \
+            && echo "Cloned voice '$n' loaded."
+    done
 fi
 
 # ---------- 3. GUI-Owl (the eyes, :8081) — OFF by default ----------
@@ -199,7 +214,7 @@ fi
 
 # ---------- 4. the ears (Nemotron 3 ASR, :8084) — OFF by default ----------
 # Disabled so they do NOT auto-start. Re-enable any time with:  ENABLE_EARS=1 ./start_models.sh
-if [ "${ENABLE_EARS:-0}" != "1" ]; then
+if [ "${ENABLE_EARS:-1}" != "1" ]; then
     echo "Ears (:8084) auto-start is OFF (set ENABLE_EARS=1 to turn them back on)."
 elif [ ! -x "$EARS_SERVER" ] || [ ! -f "$EARS_MODEL" ]; then
     echo "Ears (Nemotron ASR) not installed at $EARS_SERVER - skipping them."

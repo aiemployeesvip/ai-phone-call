@@ -5,6 +5,22 @@ on [TextNow](https://www.textnow.com) and talks back in a natural voice. The bra
 
 > **Low VRAM by design.** Everything here runs locally on one gaming laptop: **RTX 4070 Laptop GPU (8 GB VRAM) + 32 GB RAM**. No cloud, no API bills.
 
+## Phone Studio: clone any voice by drag and drop
+
+```
+python phone_studio.py        # then open http://127.0.0.1:8095
+```
+- **Status:** shows whether the brain, ears, voice and phone watcher are running.
+- **Clone a voice:** drop a 5–20 second clip of one person talking (WAV, MP3, M4A, OGG or WebM) and give it a name.
+  It converts the clip and writes down what's said with the ears (or type it yourself), then clones the voice.
+  Cloning takes a few seconds.
+- **Your voices:** **Test** speaks any sentence in that voice. **Use for calls** makes it the voice that answers the phone
+  (it restarts the watcher with the new voice).
+
+Cloned voices are saved in `voices/` and put back automatically when the voice server restarts. Cloning needs the Qwen3-TTS
+**Base** talker, so start the models with `TTS_VOICE_MODE=clone ./start_models.sh`. The default model has built-in voices only.
+Only clone voices you have permission to use.
+
 ## The pipeline
 
 ```
@@ -67,6 +83,7 @@ git apply /path/to/bonsai-phone-engine/patches/qwentts-talker-ctx.patch
 | Brain | Ternary-Bonsai-2.5-27B-PTQ1_0.gguf | 5.99 GB | `hf download prism-ml/Ternary-Bonsai-2.5-27B-GGUF Ternary-Bonsai-2.5-27B-PTQ1_0.gguf --local-dir ~/models/bonsai` |
 | Ears | nemotron-speech-streaming-en-0.6b.q8_0.gguf | 0.70 GB | `hf download onemira/nemotron-speech-streaming-en-0.6b-gguf nemotron-speech-streaming-en-0.6b.q8_0.gguf --local-dir ~/nemo-speech.cpp/models` |
 | Voice | qwen-talker-0.6b-customvoice-Q4_K_M.gguf | 0.60 GB | `hf download Serveurperso/Qwen3-TTS-GGUF qwen-talker-0.6b-customvoice-Q4_K_M.gguf --local-dir ~/qwentts.cpp/models` |
+| Voice, for cloning | qwen-talker-0.6b-base-Q4_K_M.gguf | 0.63 GB | `hf download Serveurperso/Qwen3-TTS-GGUF qwen-talker-0.6b-base-Q4_K_M.gguf --local-dir ~/qwentts.cpp/models` |
 | Voice codec | qwen-tokenizer-12hz-Q4_K_M.gguf | 0.25 GB | `hf download Serveurperso/Qwen3-TTS-GGUF qwen-tokenizer-12hz-Q4_K_M.gguf --local-dir ~/qwentts.cpp/models` |
 | Eyes (optional, for desktop tasks by text) | GUI-Owl-1.5-2B-Instruct.i1-Q4_K_M.gguf + mmproj-Q8_0 | 1.56 GB | see [GUI-Owl Agent](https://github.com/aiemployeesvip/gui-owl-agent) |
 
@@ -86,6 +103,7 @@ chmod +x *.sh && ./call-audio-setup.sh     # virtual speaker + mic for calls (sa
 ./textnow-launcher.sh &                     # opens TextNow in its own Chrome window: sign in or sign up once
 cp watcher.env.example watcher.env          # then edit: TEXTNOW_BOT=1  CALLS_ON=1
 ./watcher-launcher.sh &                     # the engine: reads texts, answers them, picks up calls
+python3 phone_studio.py &                   # Phone Studio (status + voice cloning): http://127.0.0.1:8095
 tail -f watcher.log                         # watch it work
 ```
 Text your TextNow number from another phone and it should answer within seconds. Call it and it picks up and talks.
