@@ -1,4 +1,4 @@
-# Bonsai Phone Engine
+# AI Phone Call
 
 **A local AI receptionist for a real phone number.** It reads and answers texts and picks up phone calls on a free
 [TextNow](https://www.textnow.com) number, and talks back in a natural voice, including one you clone by drag and drop.
@@ -41,8 +41,8 @@ TextNow (in Chrome, remote debugging on :9222)
 You need **Python 3.10+**, **Google Chrome**, and an **NVIDIA GPU with 8 GB** for the brain (Macs use Metal).
 
 ```bash
-git clone https://github.com/aiemployeesvip/bonsai-phone-engine
-cd bonsai-phone-engine
+git clone https://github.com/aiemployeesvip/ai-phone-call
+cd ai-phone-call
 python -m venv .venv
 ```
 
@@ -61,7 +61,7 @@ playwright install chromium
 |---|---|---|
 | `git clone --recurse-submodules https://github.com/ServeurpersoCom/qwentts.cpp %USERPROFILE%\qwentts.cpp`, then run `buildcuda.cmd` (NVIDIA) or `buildvulkan.cmd` in it | `git clone --recurse-submodules https://github.com/ServeurpersoCom/qwentts.cpp ~/qwentts.cpp && cd ~/qwentts.cpp && ./buildcpu.sh` (Metal is used automatically) | same clone, then `./buildcuda.sh` |
 
-Optional, saves VRAM: inside qwentts.cpp, `git apply <path to bonsai-phone-engine>/patches/qwentts-talker-ctx.patch` before building (adds `QWENTTS_CTX`).
+Optional, saves VRAM: inside qwentts.cpp, `git apply <path to ai-phone-call>/patches/qwentts-talker-ctx.patch` before building (adds `QWENTTS_CTX`).
 
 Then download everything else:
 ```bash
