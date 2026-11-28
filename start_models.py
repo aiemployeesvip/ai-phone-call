@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""start_models.py - start the local AI model servers on Windows, macOS or Linux.
+
+    python start_models.py                    # what this project needs (see DEFAULT below)
+    python start_models.py brain eyes         # pick: brain (:8082)  eyes (:8081)  voice (:8083)  ears (:8084)
+    python start_models.py --status           # what's running
+    python start_models.py --stop             # stop everything this script started
+
+  brain  Ternary-Bonsai-2.5-27B (1-bit) in llama-server. All layers on the GPU, fewer if it runs out of memory.
+  eyes   GUI-Owl-1.5-2B in llama-server, on the CPU so the GPU stays free for the brain.
+  voice  Qwen3-TTS 0.6B in qwentts.cpp's tts-server. GPU, or the CPU if the GPU is full. VOICE_MODE=clone = Base talker.
+  ears   Nemotron Speech Streaming 0.6B in nemo-speech.cpp, on the CPU.
+
+Where things are (override any of them with an environment variable of the same name):
+  LLAMA_SERVER  ~/llama.cpp/prebuilt/ (from setup_models.py) or ~/llama.cpp/build/bin/llama-server(.exe)   MODELS ~/models
+  TTS_SERVER    ~/qwentts.cpp/build/tts-server(.exe)            EARS_SERVER ~/nemo-speech.cpp/build/cuda-server/bin/nemo-speech
+Logs go to ~/.cache/ai-models/<name>.log. Cloned voices in VOICE_DIR are loaded into the voice after it starts.
+"""
+import base64
+import glob
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+
+HOME = os.path.expanduser("~")
+EXE = ".exe" if platform.system() == "Windows" else ""
+DEFAULT = ["brain", "voice", "ears"]              # this project's needs
+LOGS = os.path.join(HOME, ".cache", "ai-models")
+STATE = os.path.join(LOGS, "pids.json")
+MODELS = os.environ.get("MODELS", os.path.join(HOME, "models"))
+PORTS = {"eyes": 8081, "brain": 8082, "voice": 8083, "ears": 8084}
+
+
+def env(name, default):
+    return os.environ.get(name) or default
+
+
+def first(*paths):
+    for p in paths:
+        for hit in sorted(glob.glob(os.path.expanduser(p))):
+            if os.path.isfile(hit):
+                return hit
+    return None
+
+
+def llama_server():
+    return env("LLAMA_SERVER", None) or first(f"~/llama.cpp/build/bin/llama-server{EXE}", f"~/llama.cpp/build/bin/Release/llama-server{EXE}",
+                                              f"~/llama.cpp/prebuilt/llama-server{EXE}", f"~/llama.cpp/prebuilt/*/llama-server{EXE}",
+                                              f"~/llama.cpp/prebuilt/*/bin/llama-server{EXE}") or shutil.which("llama-server")
+
+
+def answers(port):
+    try:
+        urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2)
+        return True
+    except urllib.error.HTTPError as e:
+        return e.code < 500 or e.code == 503   # 503 = still loading, but it's there
+    except OSError:
+        return False
+
+
+def healthy(port):
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2) as r:
+            return r.status == 200
+    except OSError:
+        return False
+
+
+def pids():
+    try:
+        return json.load(open(STATE))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_pid(name, pid):
+    p = pids()
+    p[name] = pid
+    os.makedirs(LOGS, exist_ok=True)
+    json.dump(p, open(STATE, "w"))
+
+
+def launch(name, args, extra_env=None):
+    """Start a server in the background (it keeps running after this script ends)."""
+    os.makedirs(LOGS, exist_ok=True)
+    log = open(os.path.join(LOGS, f"{name}.log"), "w")
+    kw = {"stdout": log, "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL, "env": {**os.environ, **(extra_env or {})}}
+    if platform.system() == "Windows":
+        kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
+    else:
+        kw["start_new_session"] = True
+    p = subprocess.Popen(args, **kw)
+    save_pid(name, p.pid)
+    return p
+
+
+def out_of_memory(name):
+    try:
+        text = open(os.path.join(LOGS, f"{name}.log"), errors="replace").read().lower()
+    except OSError:
+        return False
+    return any(w in text for w in ("out of memory", "failed to allocate", "cudamalloc", "unable to allocate"))
+
+
+def wait(p, port, secs, need_healthy=True):
+    for _ in range(secs):
+        if (healthy if need_healthy else answers)(port):
+            return True
+        if p.poll() is not None:
+            return False
+        time.sleep(1)
+    return False
+
+
+def stop(p):
+    try:
+        p.terminate()
+        p.wait(10)
+    except Exception:
+        pass
+
+
+def start_brain():
+    server = llama_server()
+    model = env("BONSAI_MODEL", None) or first(f"{MODELS}/bonsai/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf", f"{MODELS}/bonsai/Ternary-Bonsai-2*-PTQ1_0.gguf")
+    if not server or not model:
+        return f"skipped: need llama-server ({server or 'not found'}) and Bonsai in {MODELS}/bonsai ({model or 'not found'})"
+    ngl = int(env("BONSAI_NGL", "99"))
+    while ngl >= 0:
+        p = launch("brain", [server, "-m", model, "--host", "127.0.0.1", "--port", "8082", "-ngl", str(ngl),
+                             "-c", env("BONSAI_CTX", "16384"), "-np", "1", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"])
+        if wait(p, 8082, 300):
+            return f"up ({os.path.basename(model)}, {ngl} GPU layers)"
+        stop(p)
+        if not out_of_memory("brain"):
+            return "didn't start, see " + os.path.join(LOGS, "brain.log")
+        ngl = min(ngl, 64) - 4
+    return "doesn't fit on this GPU, see " + os.path.join(LOGS, "brain.log")
+
+
+def start_eyes():
+    server = llama_server()
+    model = env("OWL_MODEL", None) or first(f"{MODELS}/gui-owl/GUI-Owl-1.5-2B-Instruct*Q4_K_M.gguf")
+    mmproj = env("OWL_MMPROJ", None) or first(f"{MODELS}/gui-owl/GUI-Owl-1.5-2B-Instruct*mmproj*.gguf")
+    if not server or not model or not mmproj:
+        return f"skipped: need llama-server and GUI-Owl + its mmproj in {MODELS}/gui-owl"
+    gpu = env("OWL_NGL", "0")
+    p = launch("eyes", [server, "-m", model, "--mmproj", mmproj, "-ngl", gpu, "-np", "1", "--ctx-size", "8192", "-fa", "on",
+                        "-ctk", "q8_0", "-ctv", "q8_0", "--host", "127.0.0.1", "--port", "8081",
+                        "--image-min-tokens", "1024", "--image-max-tokens", "4096"] + (["--no-mmproj-offload"] if gpu == "0" else []),
+               {"CUDA_VISIBLE_DEVICES": ""} if gpu == "0" else None)
+    return "up (on the CPU)" if wait(p, 8081, 240) else "didn't start, see " + os.path.join(LOGS, "eyes.log")
+
+
+def start_voice():
+    server = env("TTS_SERVER", None) or first(f"~/qwentts.cpp/build/tts-server{EXE}", f"~/qwentts.cpp/build/Release/tts-server{EXE}")
+    mdir = os.path.join(HOME, "qwentts.cpp", "models")
+    clone = env("VOICE_MODE", env("TTS_VOICE_MODE", "")) == "clone"
+    model = env("TTS_MODEL", None) or first(*([f"{mdir}/qwen-talker-0.6b-base-Q4_K_M.gguf"] if clone else
+                                               [f"{mdir}/qwen-talker-0.6b-customvoice-Q4_K_M.gguf", f"{mdir}/qwen-talker-0.6b-base-Q4_K_M.gguf"]))
+    codec = env("TTS_CODEC", None) or first(f"{mdir}/qwen-tokenizer-12hz-Q4_K_M.gguf")
+    if not server or not model or not codec:
+        return f"skipped: need qwentts.cpp's tts-server and its models in {mdir}"
+    for device in ("CUDA0", "CPU"):
+        p = launch("voice", [server, "--model", model, "--codec", codec, "--device", device, "--host", "127.0.0.1", "--port", "8083",
+                             "--lang", "English"], {"QWENTTS_CTX": env("TTS_CTX", "1024")})
+        if wait(p, 8083, 120, need_healthy=False):
+            load_cloned_voices()
+            return f"up on the {'GPU' if device == 'CUDA0' else 'CPU'} ({os.path.basename(model)})"
+        stop(p)
+    return "didn't start, see " + os.path.join(LOGS, "voice.log")
+
+
+def load_cloned_voices():
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "voices")   # Phone Studio saves them next to itself
+    vdir = os.path.expanduser(env("VOICE_DIR", here if os.path.isdir(here) else "~/.local/share/textnow-app/voices"))
+    for wav in glob.glob(os.path.join(vdir, "*.wav")):
+        txt = wav[:-4] + ".txt"
+        body = {"name": os.path.basename(wav)[:-4], "wav_b64": base64.b64encode(open(wav, "rb").read()).decode(),
+                "ref_text": open(txt).read().strip() if os.path.exists(txt) else ""}
+        try:
+            urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8083/v1/audio/voices", json.dumps(body).encode(),
+                                                          {"Content-Type": "application/json"}), timeout=120)
+            print(f"  loaded cloned voice {body['name']!r}")
+        except OSError:
+            pass
+
+
+def start_ears():
+    server = env("EARS_SERVER", None) or first(f"~/nemo-speech.cpp/build/cuda-server/bin/nemo-speech{EXE}",
+                                               f"~/nemo-speech.cpp/build/*/bin/nemo-speech{EXE}",
+                                               f"~/nemo-speech.cpp/prebuilt/*/bin/nemo-speech{EXE}") or shutil.which("nemo-speech")
+    model = env("EARS_MODEL", None) or first("~/nemo-speech.cpp/models/nemotron-speech-streaming-en-0.6b*.gguf")
+    if not server or not model:
+        return "skipped: need nemo-speech.cpp and the Nemotron speech model in ~/nemo-speech.cpp/models"
+    p = launch("ears", [server, "serve", "--asr-model", model, "--device", "cpu", "--host", "127.0.0.1", "--port", "8084", "--no-ui"])
+    return "up (on the CPU)" if wait(p, 8084, 180, need_healthy=False) else "didn't start, see " + os.path.join(LOGS, "ears.log")
+
+
+STARTERS = {"brain": start_brain, "eyes": start_eyes, "voice": start_voice, "ears": start_ears}
+
+
+def main():
+    args = [a.lower() for a in sys.argv[1:]]
+    if "--status" in args:
+        for n, port in PORTS.items():
+            print(f"{n:6} :{port}  {'up' if answers(port) else 'off'}")
+        return 0
+    if "--stop" in args:
+        for n, pid in pids().items():
+            try:
+                os.kill(pid, 15)
+                print(f"stopped {n}")
+            except OSError:
+                pass
+        json.dump({}, open(STATE, "w")) if os.path.exists(STATE) else None
+        return 0
+    want = [a for a in args if a in STARTERS] or DEFAULT
+    for name in ("brain", "voice", "eyes", "ears"):   # brain first: it needs the most GPU memory
+        if name not in want:
+            continue
+        if answers(PORTS[name]):
+            print(f"{name:6} :{PORTS[name]}  already running")
+            continue
+        print(f"{name:6} :{PORTS[name]}  starting...", flush=True)
+        print(f"{name:6} :{PORTS[name]}  {STARTERS[name]()}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

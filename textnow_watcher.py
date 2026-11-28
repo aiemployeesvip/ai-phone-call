@@ -44,7 +44,8 @@ CDP_URL = os.environ.get("TEXTNOW_CDP", "http://127.0.0.1:9222")
 WEBHOOK = os.environ.get("TEXTNOW_WEBHOOK", "").strip()
 NOTIFY = os.environ.get("TEXTNOW_NOTIFY", "1") != "0"
 PAGE_MATCH = os.environ.get("TEXTNOW_MATCH", "textnow.com")  # which tab to watch
-DATA_DIR = Path.home() / ".local/share/textnow-app"
+DATA_DIR = Path(os.environ.get("TEXTNOW_DIR") or (Path.home() / ".local/share/textnow-app"))
+IS_WIN, IS_MAC = sys.platform.startswith("win"), sys.platform == "darwin"
 EVENTS_FILE = DATA_DIR / "events.jsonl"
 POLL_SECONDS = 1.0
 
@@ -200,10 +201,7 @@ def emit(event):
             title, body = "TextNow: incoming call", event.get("detail") or ""
         else:
             title, body = "TextNow", event["type"].replace("_", " ")
-        try:
-            subprocess.run(["notify-send", "-a", "TextNow watcher", title, body], timeout=5)
-        except Exception:
-            pass
+        desktop_notify(title, body)
 
     if WEBHOOK:
         try:
@@ -213,6 +211,26 @@ def emit(event):
             urllib.request.urlopen(req, timeout=5).close()
         except Exception as e:
             log(f"webhook failed: {e}")
+
+
+def desktop_notify(title, body, urgent=False, app="TextNow watcher"):
+    """A pop-up on the desktop: notify-send (Linux), Notification Center (macOS), a toast (Windows)."""
+    try:
+        if IS_MAC:
+            esc = lambda t: str(t).replace("\\", "").replace('"', "'")[:200]
+            subprocess.Popen(["osascript", "-e", f'display notification "{esc(body)}" with title "{esc(title)}"'])
+        elif IS_WIN:
+            ps = ("[Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime]>$null;"
+                  "$x=[Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent(1);"
+                  "$t=$x.GetElementsByTagName('text');$t.Item(0).AppendChild($x.CreateTextNode($env:N_TITLE))>$null;"
+                  "$t.Item(1).AppendChild($x.CreateTextNode($env:N_BODY))>$null;"
+                  "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('TextNow').Show([Windows.UI.Notifications.ToastNotification]::new($x))")
+            subprocess.Popen(["powershell", "-NoProfile", "-Command", ps], env={**os.environ, "N_TITLE": str(title), "N_BODY": str(body)[:200]},
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        else:
+            subprocess.Popen(["notify-send", *(["-u", "critical"] if urgent else []), "-a", app, str(title), str(body)])
+    except Exception:
+        pass
 
 
 def find_textnow_page(browser):
@@ -462,12 +480,8 @@ class Bot:
         """Desktop alert + bring the TextNow window to the front so a person can do the check."""
         self.captcha_nagged = time.time()
         n = len(self.held)
-        try:
-            subprocess.Popen(["notify-send", "-u", "critical", "-a", "AI Staff", "TextNow needs you",
-                              "Do the press-and-hold check in the TextNow window. Texting is paused"
-                              + (f" ({n} waiting)." if n else ".")])
-        except Exception:
-            pass
+        desktop_notify("TextNow needs you", "Do the press-and-hold check in the TextNow window. Texting is paused"
+                       + (f" ({n} waiting)." if n else "."), urgent=True, app="AI Staff")
         try:
             cdp = page.context.new_cdp_session(page)
             wid = cdp.send("Browser.getWindowForTarget")["windowId"]
@@ -498,11 +512,7 @@ class Bot:
             for item in held:
                 self.queue.put(item)
             self.report_captcha()
-            try:
-                subprocess.Popen(["notify-send", "-a", "AI Staff", "TextNow is back",
-                                  f"Thanks! Sending {len(held)} held text(s) now." if held else "Texting resumed."])
-            except Exception:
-                pass
+            desktop_notify("TextNow is back", f"Thanks! Sending {len(held)} held text(s) now." if held else "Texting resumed.", app="AI Staff")
             self.wake.set()
 
     def is_own_echo(self, who, text):
@@ -883,12 +893,21 @@ class Bot:
 
 
 def desktop_screenshot():
-    """Screenshot of the whole desktop as a JPEG (X11). Returns the file path or None."""
+    """Screenshot of the whole desktop (mss on any OS; X11 tools as a fallback). Returns the file path or None."""
     import shutil
     folder = DATA_DIR / "shots"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / (dt.datetime.now().strftime("%Y%m%d-%H%M%S") + ".jpg")
     display = os.environ.get("DISPLAY", ":0")
+    try:   # works on Windows, macOS and Linux (X11)
+        import mss, mss.tools
+        with mss.mss() as sct:
+            shot = sct.grab(sct.monitors[0])
+            png = path.with_suffix(".png")
+            mss.tools.to_png(shot.rgb, shot.size, output=str(png))
+            return png
+    except Exception:
+        pass
     tries = []
     if SCREENSHOT_CMD:
         tries.append(["sh", "-c", SCREENSHOT_CMD.replace("{file}", str(path))])
@@ -1550,9 +1569,14 @@ def kind_for(ctype, fallback):
 
 def ffmpeg(args, data, timeout=60):
     import shutil
-    if not shutil.which("ffmpeg"):
-        raise FileNotFoundError("ffmpeg")
-    p = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", "pipe:0", *args],
+    exe = shutil.which("ffmpeg")
+    if not exe:
+        try:
+            import imageio_ffmpeg   # pip install imageio-ffmpeg: a bundled ffmpeg for Windows/macOS
+            exe = imageio_ffmpeg.get_ffmpeg_exe()
+        except ImportError:
+            raise FileNotFoundError("ffmpeg")
+    p = subprocess.run([exe, "-hide_banner", "-loglevel", "error", "-i", "pipe:0", *args],
                        input=data, capture_output=True, timeout=timeout)
     if p.returncode != 0 or not p.stdout:
         raise RuntimeError(p.stderr.decode(errors="replace")[-200:] or "ffmpeg failed")
@@ -1629,8 +1653,10 @@ def read_attachment(att):
 
 CALLS_ON = os.environ.get("CALLS_ON", "0") == "1"
 CALL_ALLOWED = os.environ.get("CALL_ALLOWED", "anyone")         # "anyone" or phone numbers, comma-separated
-CALL_SINK = os.environ.get("CALL_SINK", "tn_call_out")          # TextNow plays the caller here
-BOT_SINK = os.environ.get("BOT_SINK", "tn_bot_voice")           # the bot speaks here (TextNow's mic hears it)
+# Where the caller's voice arrives and where the AI speaks. Linux: PulseAudio sinks made by call-audio-setup.sh.
+# Windows: two virtual cables (VB-Audio "CABLE" + "CABLE-A"); macOS: BlackHole 2ch + BlackHole 16ch. Names match partially.
+CALL_SINK = os.environ.get("CALL_SINK", "CABLE Output" if IS_WIN else "BlackHole 2ch" if IS_MAC else "tn_call_out")
+BOT_SINK = os.environ.get("BOT_SINK", "CABLE-A Input" if IS_WIN else "BlackHole 16ch" if IS_MAC else "tn_bot_voice")
 EARS_URL = os.environ.get("EARS_URL", "ws://127.0.0.1:8084/v1/audio/transcriptions/realtime")
 VOICE_URL = os.environ.get("VOICE_URL", "http://127.0.0.1:8083/v1/audio/speech")
 VOICE_NAME = os.environ.get("VOICE_NAME", "ryan")
@@ -1781,9 +1807,11 @@ class CallSession:
 
     # ---- start / stop
     def start(self):
-        play_cmd = CALL_PLAY_CMD.split() if CALL_PLAY_CMD else [
+        play_cmd = CALL_PLAY_CMD.split() if CALL_PLAY_CMD else ([
+            sys.executable, str(Path(__file__).with_name("call_audio.py")), "play", "--device", BOT_SINK, "--rate", "24000"]
+            if (IS_WIN or IS_MAC) else [
             "pacat", "--playback", f"--device={BOT_SINK}", "--format=s16le", "--rate=24000",
-            "--channels=1", "--latency-msec=60", "--raw"]
+            "--channels=1", "--latency-msec=60", "--raw"])
         self.player = subprocess.Popen(play_cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                        stderr=subprocess.DEVNULL)
         self.procs.append(self.player)
@@ -1832,9 +1860,11 @@ class CallSession:
             time.sleep(4)
             self.end("ears unavailable")
             return
-        cap_cmd = CALL_CAPTURE_CMD.split() if CALL_CAPTURE_CMD else [
+        cap_cmd = CALL_CAPTURE_CMD.split() if CALL_CAPTURE_CMD else ([
+            sys.executable, str(Path(__file__).with_name("call_audio.py")), "record", "--device", CALL_SINK, "--rate", "16000"]
+            if (IS_WIN or IS_MAC) else [
             "parec", "--record", f"--device={CALL_SINK}.monitor", "--format=s16le", "--rate=16000",
-            "--channels=1", "--latency-msec=20", "--raw"]
+            "--channels=1", "--latency-msec=20", "--raw"])
         cap = subprocess.Popen(cap_cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         self.procs.append(cap)
 

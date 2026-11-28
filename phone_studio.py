@@ -9,7 +9,7 @@
                 on the voice server. Cloned voices are kept in ./voices and come back after restarts.
   Use / test    pick the voice the AI answers calls with, and type something to hear it.
 
-Cloning needs the Qwen3-TTS *Base* talker: start the models with  TTS_VOICE_MODE=clone ./start_models.sh
+Cloning needs the Qwen3-TTS *Base* talker: start the models with VOICE_MODE=clone (python start_models.py).
 """
 import base64
 import json
@@ -47,12 +47,18 @@ def jpost(url, obj, timeout=120):
 def up(url):
     try:
         return http("GET", url, timeout=2)[0] < 500
+    except urllib.error.HTTPError as e:   # it answered (e.g. 404 on its home page), so it's running
+        return e.code < 500
     except (urllib.error.URLError, OSError):
         return False
 
 
 def watcher_running():
-    return subprocess.run(["pgrep", "-f", os.path.join(HERE, "textnow_watcher.py")], capture_output=True).returncode == 0
+    """run.py writes watcher.alive every few seconds while the watcher runs."""
+    try:
+        return time.time() - os.path.getmtime(os.path.join(HERE, "watcher.alive")) < 15
+    except OSError:
+        return False
 
 
 def read_env():
@@ -138,6 +144,18 @@ def transcribe(wav_path):
     return json.loads(body).get("text", "").strip()
 
 
+def ffmpeg_exe():
+    """ffmpeg from the system, or the copy that comes with the imageio-ffmpeg pip package."""
+    import shutil
+    if shutil.which("ffmpeg"):
+        return "ffmpeg"
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except ImportError:
+        raise ValueError("ffmpeg is missing: pip install imageio-ffmpeg")
+
+
 def clone(name, audio, transcript):
     name = re.sub(r"[^a-z0-9_-]", "", name.lower().replace(" ", "_"))[:32]
     if not name:
@@ -147,7 +165,7 @@ def clone(name, audio, transcript):
         f.write(audio)
         src = f.name
     wav = os.path.join(VOICES, name + ".wav")
-    r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", src, "-t", str(MAX_SECS), "-ac", "1", "-ar", "24000",
+    r = subprocess.run([ffmpeg_exe(), "-y", "-loglevel", "error", "-i", src, "-t", str(MAX_SECS), "-ac", "1", "-ar", "24000",
                         "-af", "silenceremove=start_periods=1:start_threshold=-45dB", wav], capture_output=True, text=True)
     os.unlink(src)
     if r.returncode != 0:
@@ -197,7 +215,7 @@ class H(BaseHTTPRequestHandler):
             b = json.loads(self.raw() or b"{}")
             if self.path == "/api/use":
                 set_env("VOICE_NAME", b["name"])
-                subprocess.run(["pkill", "-f", os.path.join(HERE, "textnow_watcher.py")])   # only ours; its launcher restarts it with the new voice
+                open(os.path.join(HERE, "restart"), "w").close()   # run.py restarts the watcher with the new voice
                 return self.send({"ok": True})
             if self.path == "/api/test":
                 _, audio, _ = jpost(f"{TTS}/v1/audio/speech", {"input": b.get("text") or "Hi, thanks for calling. How can I help you today?",
@@ -240,7 +258,7 @@ button:disabled{opacity:.5}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:
 label{display:block;margin-top:10px;font-size:14px}
 </style></head><body><main>
 <h1>Phone Studio</h1><p class="sub">The voice your AI answers the phone with. Drop in a clip and it talks like that person.</p>
-<section class="card"><h2>Status</h2><div class="status" id="status"></div><p class="warn" id="clonewarn" hidden>The voice server is running the built-in voices model, which can't clone. Restart the models with <code>TTS_VOICE_MODE=clone ./start_models.sh</code>.</p></section>
+<section class="card"><h2>Status</h2><div class="status" id="status"></div><p class="warn" id="clonewarn" hidden>The voice server is running the built-in voices model, which can't clone. Restart the voice in clone mode: <code>python start_models.py --stop</code>, then set <code>VOICE_MODE=clone</code> and run <code>python start_models.py</code>.</p></section>
 
 <section class="card"><h2>Clone a voice</h2>
 <div id="drop"><b>Drop an audio clip here</b><br><span class="muted">or click to pick one. 5 to 20 seconds of one person talking clearly. WAV, MP3, M4A, OGG or WebM.</span><input type="file" id="file" accept="audio/*,video/*" hidden></div>
