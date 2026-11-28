@@ -10,7 +10,7 @@ The brain, ears and voice all run on your own computer.
 
 > **Low VRAM by design.** Built and tested on an **RTX 4070 Laptop GPU (8 GB VRAM) with 32 GB RAM**. No cloud, no Twilio bill.
 
-![Phone Studio: all four parts running, and a cloned voice answering calls](docs/phone-studio.png)
+![Phone Studio: chatting with the brain, which searched the web and read two recipe pages by itself](docs/chat.png)
 
 ## What it's good at
 
@@ -19,6 +19,7 @@ The brain, ears and voice all run on your own computer.
 - **Natural calls:** it waits for the caller to finish (`CALL_TURN_GAP_MS`), keeps spoken answers short, and you can listen in.
 - **Reading what people send:** pictures, voice messages and videos are understood, not ignored.
 - **Running itself:** `run.py` keeps TextNow and the watcher alive across crashes and reboots.
+- **Your choice of AI:** pick any brain, voice or ears from Hugging Face inside Phone Studio, like LM Studio. You're not stuck with ours.
 
 ## How it works
 
@@ -91,19 +92,35 @@ The device names can be changed with `CALL_SINK` (where the caller is heard) and
 `python call_audio.py list` shows yours. Calls are tested on Linux; the Windows and macOS routes are new, so please open an
 issue if your setup differs.
 
-## Phone Studio: clone a voice
+## Phone Studio: the control panel
 
-`python phone_studio.py`, then open **http://127.0.0.1:8095**:
+`python phone_studio.py`, then open **http://127.0.0.1:8095**. The header shows the four servers and the
+**Connected to TextNow** switch: on means the AI answers your texts and calls; off leaves them for you.
 
-- **Status:** shows whether the brain, ears, voice and phone watcher are running.
-- **Clone a voice:** drop a 5–20 second clip of one person talking (WAV, MP3, M4A, OGG or WebM) and give it a name.
-  It writes down what's said with the ears (or you type it), and the clone is ready in a few seconds.
-- **Your voices:** **Test** speaks any sentence. **Use for calls** makes it the voice that answers the phone; the
-  watcher restarts with it.
+| Tab | What you can do |
+|---|---|
+| 💬 **Chat** | Talk to the brain. Type, or press **Talk** and use your computer's microphone; it can **speak the answers out loud**. It uses tools by itself (time, web search, reading pages, calculator). |
+| 🖥 **Servers** | Brain, voice, ears and the phone bridge: running or not, port, model, **Start / Stop / Restart**, and each one's log. |
+| 🧠 **Brain** | Your GGUF models, and **search Hugging Face** for any other (Qwen, Llama, Gemma, Bonsai…). Download with a progress bar, then **Use** it. |
+| 🔊 **Voice** | Qwen3-TTS named voices or clone mode, **any Piper voice** from Hugging Face (hundreds, 40+ languages), or your own OpenAI-style server. Drag-and-drop **voice cloning**, **Test** and **Use for calls**. |
+| 👂 **Ears** | Nemotron (built in), **any faster-whisper model** from Hugging Face, or your own server. |
+| 🛠 **Tools** | Switch each tool the brain may use on or off, and see every time it used one. |
 
-Cloned voices are saved in `voices/` and loaded back whenever the voice starts. Cloning needs the Base talker:
-`VOICE_MODE=clone python start_models.py` (PowerShell: `$env:VOICE_MODE="clone"; python start_models.py`).
-Only clone voices you have permission to use.
+| Servers | Brain from Hugging Face |
+|---|---|
+| ![Servers tab](docs/servers.png) | ![Brain tab](docs/brain.png) |
+
+| Voices (Piper search) | Tools |
+|---|---|
+| ![Voice tab](docs/voice.png) | ![Tools tab](docs/tools.png) |
+
+Piper voices and Whisper ears run through `voice_bridge.py`, which serves the same API as the built-in engines, so
+calls work the same whichever you pick. Phone Studio installs `piper-tts` or `faster-whisper` the first time you choose
+one. Your picks are saved in `engines.json`, and `start_models.py` starts whatever you picked.
+
+**Cloning a voice:** switch the voice to *Qwen3-TTS, clone mode*, then drop a 5–20 second clip of one person talking. It
+writes down what's said with the ears (or you type it), and the clone is ready in a few seconds. Cloned voices are saved in
+`voices/` and loaded back whenever the voice starts. Only clone voices you have permission to use.
 
 ## Settings (`watcher.env`)
 
@@ -125,7 +142,8 @@ Only clone voices you have permission to use.
 |---|---|
 | `run.py` | starts TextNow in Chrome and keeps the watcher running (any OS) |
 | `textnow_watcher.py` | the engine: reads texts, answers them, takes calls |
-| `phone_studio.py` | status page and drag-and-drop voice cloning |
+| `phone_studio.py` + `.html` | the control panel: chat, servers, brain/voice/ears from Hugging Face, tools, TextNow switch |
+| `voice_bridge.py` | runs Piper voices and Whisper ears behind the built-in engines' API |
 | `call_audio.py` | call audio in/out on Windows and macOS (Linux uses PulseAudio) |
 | `call-audio-setup.sh` | Linux virtual audio devices for calls |
 | `setup_models.py` / `start_models.py` | download / start the model servers on any OS |

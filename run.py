@@ -24,6 +24,7 @@ URL = os.environ.get("TEXTNOW_URL", "https://www.textnow.com/messaging")
 SYSTEM = platform.system()
 ALIVE = HERE / "watcher.alive"
 RESTART = HERE / "restart"
+STOP = HERE / "stop"          # Phone Studio's Servers tab: stop the phone bridge
 
 
 def chrome_path():
@@ -92,6 +93,7 @@ def keep_chrome():
 
 def keep_watcher():
     log = open(HERE / "watcher.log", "a")
+    STOP.unlink(missing_ok=True)
     while True:
         RESTART.unlink(missing_ok=True)
         env = read_env()
@@ -99,6 +101,12 @@ def keep_watcher():
         p = subprocess.Popen([sys.executable, "-u", str(HERE / "textnow_watcher.py")], stdout=log, stderr=log, env=env, cwd=HERE)
         while p.poll() is None:
             ALIVE.write_text(str(time.time()))
+            if STOP.exists():
+                print("stopping (asked by Phone Studio)", flush=True)
+                p.terminate()
+                ALIVE.unlink(missing_ok=True)
+                STOP.unlink(missing_ok=True)
+                return
             if RESTART.exists():
                 print("restarting the watcher (settings changed)", flush=True)
                 p.terminate()

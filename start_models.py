@@ -72,6 +72,12 @@ def healthy(port):
         return False
 
 
+def port_free(port):
+    import socket
+    with socket.socket() as sk:
+        return sk.connect_ex(("127.0.0.1", port)) != 0
+
+
 def pids():
     try:
         return json.load(open(STATE))
@@ -126,9 +132,28 @@ def stop(p):
         pass
 
 
+ENGINES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "engines.json")
+
+
+def engines():
+    """What Phone Studio picked: {"brain": {"model": path}, "voice": {"engine": ..., "model": ...}, "ears": {...}}."""
+    try:
+        return json.load(open(ENGINES_FILE))
+    except (OSError, ValueError):
+        return {}
+
+
+def start_bridge(role, name, port):
+    """Piper voices / Whisper ears, served by voice_bridge.py with the same API as the built-in engines."""
+    e = engines().get(name, {})
+    bridge = os.path.join(os.path.dirname(os.path.abspath(__file__)), "voice_bridge.py")
+    p = launch(name, [sys.executable, bridge, role, "--engine", e["engine"], "--model", e["model"], "--port", str(port)])
+    return f"up ({e['engine']}: {os.path.basename(e['model'])})" if wait(p, port, 300) else "didn't start, see " + os.path.join(LOGS, f"{name}.log")
+
+
 def start_brain():
     server = llama_server()
-    model = env("BONSAI_MODEL", None) or first(f"{MODELS}/bonsai/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf", f"{MODELS}/bonsai/Ternary-Bonsai-2*-PTQ1_0.gguf")
+    model = env("BONSAI_MODEL", None) or engines().get("brain", {}).get("model") or first(f"{MODELS}/bonsai/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf", f"{MODELS}/bonsai/Ternary-Bonsai-2*-PTQ1_0.gguf")
     if not server or not model:
         return f"skipped: need llama-server ({server or 'not found'}) and Bonsai in {MODELS}/bonsai ({model or 'not found'})"
     ngl = int(env("BONSAI_NGL", "99"))
@@ -158,16 +183,31 @@ def start_eyes():
     return "up (on the CPU)" if wait(p, 8081, 240) else "didn't start, see " + os.path.join(LOGS, "eyes.log")
 
 
+def free_vram_mib():
+    """Free GPU memory in MiB (0 if there's no NVIDIA GPU)."""
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=10).stdout
+        return int(out.split()[0])
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return 0
+
+
 def start_voice():
+    e = engines().get("voice", {})
+    if e.get("engine") == "custom":
+        return f"using your server at {e.get('url')}"
+    if e.get("engine") == "piper":
+        return start_bridge("tts", "voice", 8083)
     server = env("TTS_SERVER", None) or first(f"~/qwentts.cpp/build/tts-server{EXE}", f"~/qwentts.cpp/build/Release/tts-server{EXE}")
     mdir = os.path.join(HOME, "qwentts.cpp", "models")
-    clone = env("VOICE_MODE", env("TTS_VOICE_MODE", "")) == "clone"
+    clone = env("VOICE_MODE", env("TTS_VOICE_MODE", "")) == "clone" or e.get("mode") == "clone"
     model = env("TTS_MODEL", None) or first(*([f"{mdir}/qwen-talker-0.6b-base-Q4_K_M.gguf"] if clone else
                                                [f"{mdir}/qwen-talker-0.6b-customvoice-Q4_K_M.gguf", f"{mdir}/qwen-talker-0.6b-base-Q4_K_M.gguf"]))
     codec = env("TTS_CODEC", None) or first(f"{mdir}/qwen-tokenizer-12hz-Q4_K_M.gguf")
     if not server or not model or not codec:
         return f"skipped: need qwentts.cpp's tts-server and its models in {mdir}"
-    for device in ("CUDA0", "CPU"):
+    devices = ("CUDA0", "CPU") if free_vram_mib() >= int(env("VOICE_GPU_MIN_FREE", "2500")) else ("CPU",)   # it needs room to decode
+    for device in devices:
         p = launch("voice", [server, "--model", model, "--codec", codec, "--device", device, "--host", "127.0.0.1", "--port", "8083",
                              "--lang", "English"], {"QWENTTS_CTX": env("TTS_CTX", "1024")})
         if wait(p, 8083, 120, need_healthy=False):
@@ -193,6 +233,11 @@ def load_cloned_voices():
 
 
 def start_ears():
+    e = engines().get("ears", {})
+    if e.get("engine") == "custom":
+        return f"using your server at {e.get('url')}"
+    if e.get("engine") == "whisper":
+        return start_bridge("stt", "ears", 8084)
     server = env("EARS_SERVER", None) or first(f"~/nemo-speech.cpp/build/cuda-server/bin/nemo-speech{EXE}",
                                                f"~/nemo-speech.cpp/build/*/bin/nemo-speech{EXE}",
                                                f"~/nemo-speech.cpp/prebuilt/*/bin/nemo-speech{EXE}") or shutil.which("nemo-speech")
@@ -213,13 +258,21 @@ def main():
             print(f"{n:6} :{port}  {'up' if answers(port) else 'off'}")
         return 0
     if "--stop" in args:
+        only = [a for a in args if a in STARTERS]
         for n, pid in pids().items():
+            if only and n not in only:
+                continue
             try:
                 os.kill(pid, 15)
                 print(f"stopped {n}")
             except OSError:
                 pass
-        json.dump({}, open(STATE, "w")) if os.path.exists(STATE) else None
+            for _ in range(30):   # some servers take a few seconds to let go of their port
+                if not answers(PORTS[n]) and port_free(PORTS[n]):
+                    break
+                time.sleep(0.5)
+        keep = {n: pid for n, pid in pids().items() if only and n not in only}
+        json.dump(keep, open(STATE, "w")) if os.path.exists(STATE) else None
         return 0
     want = [a for a in args if a in STARTERS] or DEFAULT
     for name in ("brain", "voice", "eyes", "ears"):   # brain first: it needs the most GPU memory
