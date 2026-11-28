@@ -15,7 +15,10 @@
 
 # ---------- settings ----------
 SERVER="$HOME/llama.cpp/build/bin/llama-server"
-BONSAI_MODEL="$HOME/models/bonsai/Ternary-Bonsai-2-27B-Uncensored-Heretic-PTQ1_0.gguf"
+BONSAI_MODEL="${BONSAI_MODEL:-$HOME/models/bonsai/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf}"   # Bonsai 2.5 27B (agentic release)
+if [ ! -f "$BONSAI_MODEL" ]; then   # older installs: fall back to any Bonsai 2 file already downloaded
+    for f in "$HOME"/models/bonsai/Ternary-Bonsai-2-27B*-PTQ1_0.gguf; do [ -f "$f" ] && BONSAI_MODEL="$f" && break; done
+fi
 OWL_MODEL="$HOME/models/gui-owl/GUI-Owl-1.5-2B-Instruct.i1-Q4_K_M.gguf"
 OWL_MMPROJ="$HOME/models/gui-owl/GUI-Owl-1.5-2B-Instruct.mmproj-Q8_0.gguf"
 OWL_PORT=8081

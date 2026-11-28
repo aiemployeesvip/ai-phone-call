@@ -19,7 +19,7 @@ TextNow (Chrome, --remote-debugging-port=9222)
 
 | Part | Model | Where |
 |---|---|---|
-| Brain | Ternary-Bonsai-2-27B, 1-bit PTQ1_0 GGUF (16K context) | [PrismML llama.cpp](https://github.com/PrismML-Eng/llama.cpp) |
+| Brain | **Ternary-Bonsai-2.5-27B**, 1-bit PTQ1_0 GGUF (16K context) | [PrismML llama.cpp](https://github.com/PrismML-Eng/llama.cpp) |
 | Ears (STT) | nemotron-speech-streaming-en-0.6b q8_0 | [NVIDIA nemo-speech.cpp](https://github.com/NVIDIA/nemo-speech.cpp) |
 | Voice (TTS) | Qwen3-TTS talker 0.6B Q4_K_M + 12 Hz codec | [qwentts.cpp](https://github.com/ServeurpersoCom/qwentts.cpp) + `patches/qwentts-talker-ctx.patch` |
 
@@ -64,14 +64,13 @@ git apply /path/to/bonsai-phone-engine/patches/qwentts-talker-ctx.patch
 ### 3. Download the models
 | What | File | Size | Command |
 |---|---|---|---|
-| Brain | Ternary-Bonsai-2-27B-PTQ1_0.gguf | 5.95 GB | `hf download prism-ml/Ternary-Bonsai-2-27B-gguf Ternary-Bonsai-2-27B-PTQ1_0.gguf --local-dir ~/models/bonsai` |
+| Brain | Ternary-Bonsai-2.5-27B-PTQ1_0.gguf | 5.99 GB | `hf download prism-ml/Ternary-Bonsai-2.5-27B-GGUF Ternary-Bonsai-2.5-27B-PTQ1_0.gguf --local-dir ~/models/bonsai` |
 | Ears | nemotron-speech-streaming-en-0.6b.q8_0.gguf | 0.70 GB | `hf download onemira/nemotron-speech-streaming-en-0.6b-gguf nemotron-speech-streaming-en-0.6b.q8_0.gguf --local-dir ~/nemo-speech.cpp/models` |
 | Voice | qwen-talker-0.6b-customvoice-Q4_K_M.gguf | 0.60 GB | `hf download Serveurperso/Qwen3-TTS-GGUF qwen-talker-0.6b-customvoice-Q4_K_M.gguf --local-dir ~/qwentts.cpp/models` |
 | Voice codec | qwen-tokenizer-12hz-Q4_K_M.gguf | 0.25 GB | `hf download Serveurperso/Qwen3-TTS-GGUF qwen-tokenizer-12hz-Q4_K_M.gguf --local-dir ~/qwentts.cpp/models` |
 | Eyes (optional, for desktop tasks by text) | GUI-Owl-1.5-2B-Instruct.i1-Q4_K_M.gguf + mmproj-Q8_0 | 1.56 GB | see [GUI-Owl Agent](https://github.com/aiemployeesvip/gui-owl-agent) |
 
-`start_models.sh` expects `~/models/bonsai/Ternary-Bonsai-2-27B-Uncensored-Heretic-PTQ1_0.gguf`, so edit `BONSAI_MODEL` at the top
-to the file you downloaded. The other paths match the commands above.
+`start_models.sh` uses Bonsai 2.5 from `~/models/bonsai/` (or any Bonsai 2 file already there; set `BONSAI_MODEL=` to use another).
 
 ### 4. Start the models
 ```bash
