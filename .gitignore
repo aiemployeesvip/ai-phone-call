@@ -7,3 +7,9 @@ restart
 voices/
 profile/
 *.log
+engines.json
+studio.json
+voices-piper/
+run.log
+studio.log
+stop
