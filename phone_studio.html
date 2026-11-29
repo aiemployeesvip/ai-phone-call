@@ -166,7 +166,7 @@ async function send(text){text=(text??$('say').value).trim();if(!text||busy)retu
           // speak each finished sentence right away
           const rest=full.slice(spoken),m=rest.match(/^[\s\S]*?[.!?](\s|$)|^[\s\S]*?\n/);if(m&&m[0].trim().length>2){speech.add(m[0]);spoken+=m[0].length}}
         else if(e.type==='error'){full+=`\n⚠ ${e.message}`;out.innerHTML=md(full)}}}
-    if(full.slice(spoken).trim())speech.add(full.slice(spoken));if(!full)out.textContent='(no answer)';history.push({role:'assistant',content:full})}
+    if(full.slice(spoken).trim())speech.add(full.slice(spoken));if(!full)out.textContent='(no answer)';if(full.trim().length>=12)history.push({role:'assistant',content:full});else history.pop()}   // don't keep broken replies: the brain copies them
   catch(e){out.textContent='⚠ '+e.message}finally{busy=false;$('send').disabled=false;vsetState()}}
 $('send').onclick=()=>send();$('say').onkeydown=e=>{if(e.key==='Enter')send()};$('clear').onclick=()=>{history=[];speech.stop();$('msgs').innerHTML=''};
 // voice mode: always listening; a short pause after you talk sends it; it doesn't listen while it's speaking (so it won't hear itself)
@@ -182,16 +182,22 @@ function loop(){if(!voice.on)return;const d=new Float32Array(voice.an.fftSize);v
   const rms=Math.sqrt(d.reduce((a,x)=>a+x*x,0)/d.length),now=performance.now(),blocked=busy||speech.playing||speech.q.length>0||now-speech.lastEnd<900;
   if(blocked&&voice.talking){voice.talking=false;voice.quietSince=0;voice.rec.long=false;voice.rec.stop()}   // it was hearing itself: throw that away
   if(!voice.talking)voice.floor=voice.floor*0.95+rms*0.05;                       // learn the room's background noise
-  const loud=rms>Math.max(0.015,voice.floor*3);
-  if(!blocked&&!voice.talking&&loud){voice.talking=true;voice.startedAt=now;voice.chunks=[];
+  const loud=rms>Math.max(0.025,voice.floor*4);
+  if(voice.talking&&loud)voice.loudMs=(voice.loudMs||0)+16;   // how much real (loud) sound this recording has
+  if(!blocked&&!voice.talking&&loud){voice.talking=true;voice.startedAt=now;voice.chunks=[];voice.loudMs=0;
     voice.rec=new MediaRecorder(voice.stream);voice.rec.ondataavailable=e=>voice.chunks.push(e.data);voice.rec.onstop=heard;voice.rec.start();vsetState()}
   if(voice.talking){if(loud)voice.quietSince=0;else if(!voice.quietSince)voice.quietSince=now;
-    if(voice.quietSince&&now-voice.quietSince>400){voice.talking=false;voice.quietSince=0;const long=now-voice.startedAt>600;voice.rec.long=long;voice.rec.stop();vsetState()}}
+    if(voice.quietSince&&now-voice.quietSince>400){voice.talking=false;voice.quietSince=0;const long=now-voice.startedAt>600&&voice.loudMs>=350;voice.rec.long=long;voice.rec.stop();vsetState()}}   // (a click or a cough isn't speech)}
   requestAnimationFrame(loop)}
 function echoOf(text){const w=text.toLowerCase().match(/[a-z0-9']+/g)||[],said=new Set((speech.said.toLowerCase().match(/[a-z0-9']+/g)||[]));
   return w.length>0&&w.filter(x=>said.has(x)).length/w.length>0.7}   // mostly words it just said itself
 async function heard(){if(!this.long||!voice.on)return;try{const r=await api('/api/listen',new Blob(voice.chunks),true);
-  if(r.text&&r.text.replace(/[^a-z0-9]/gi,'').length>1){if(echoOf(r.text)){console.log('ignored its own echo:',r.text);return}send(r.text)}}catch(e){console.warn(e)}}
+  if(r.text&&!junk(r.text)){if(echoOf(r.text)){console.log('ignored its own echo:',r.text);return}send(r.text)}}catch(e){console.warn(e)}}
+// noise often comes back as a filler or as a phrase speech-to-text models make up from silence
+const FILLERS=new Set(['i','im','i\'m','uh','um','hmm','mm','ah','oh','eh','huh','you','the','a','so','and']);
+function junk(t){const w=(t.toLowerCase().match(/[a-z']+/g)||[]);if(!w.length)return true;
+  if(w.length===1&&(FILLERS.has(w[0])||w[0].length<2))return true;
+  return /thanks? (you )?(so much )?for watching|subscribe|see you (next time|in the next)|^\W*(you|thank you)\W*$/i.test(t)}
 $('voiceMode').onchange=()=>$('voiceMode').checked?voiceOn():voiceOff();
 // ---- brain
 async function loadBrains(){const L=await api('/api/brains'),cur=st.servers?.brain?.model||'';

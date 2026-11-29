@@ -450,7 +450,15 @@ def listen_file(audio):
         f.write(audio)
         src = f.name
     wav = src + ".wav"
-    subprocess.run([ffmpeg_exe(), "-y", "-loglevel", "error", "-i", src, "-ac", "1", "-ar", "16000", wav], check=True, capture_output=True)
+    # pad with silence before and after: streaming ears miss very short words ("Bye!") at the edges of a clip
+    subprocess.run([ffmpeg_exe(), "-y", "-loglevel", "error", "-i", src, "-ac", "1", "-ar", "16000",
+                    "-af", "adelay=400:all=1,apad=pad_dur=0.8", wav], check=True, capture_output=True)
+    import array
+    with open(wav, "rb") as f:   # too quiet to be speech: don't ask the ears (models invent words from silence)
+        pcm = array.array("h", f.read()[44:])
+    if len(pcm) and (sum(x * x for x in pcm[::4]) / len(pcm[::4])) ** 0.5 < 120:
+        os.unlink(src); os.unlink(wav)
+        return ""
     ears = engines().get("ears", {})
     base = ears["url"] if ears.get("engine") == "custom" else "http://127.0.0.1:8084"
     url = base + "/v1/audio/transcriptions"
@@ -601,8 +609,30 @@ def system_prompt():
     return load(STATE, {}).get("system") or DEFAULT_SYSTEM
 
 
+FILLER_RE = re.compile(r"^\W*(i|i'?m|uh+|um+|hmm+|mm+|ah+|oh+|eh|huh|you|so|and|the|a|thank you|thanks for watching)\W*$", re.I)
+
+
+def clean(messages):
+    """Drop broken bits that make the brain copy them: tiny replies like "I'm" and filler-only messages like "Uh" or "You"
+    (noise the mic picked up). Keeps the latest message no matter what."""
+    msgs = list(messages)
+    out = []
+    for i, m in enumerate(msgs):
+        text = str(m.get("content") or "").strip()
+        last = i == len(msgs) - 1
+        if not last and m.get("role") == "assistant" and len(text) < 12:
+            continue
+        if not last and m.get("role") == "user" and FILLER_RE.match(text):
+            continue
+        out.append(m)
+    while len(out) > 1 and out[0].get("role") == "assistant":   # a chat should start with something the person said
+        out.pop(0)
+    return out
+
+
 def trim(messages, budget_chars=12000):
     """Drop the oldest messages so the chat stays inside the brain's window (~3k tokens of history); always keep the latest."""
+    messages = clean(messages)
     out, used = [], 0
     for m in reversed(list(messages)):
         n = len(str(m.get("content") or ""))
@@ -757,7 +787,10 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/clone":
                 return self.send(clone(q.get("name", ""), self.raw(), q.get("text", "").strip()))
             if p == "/api/listen":
-                return self.send({"text": listen_file(self.raw())})
+                raw = self.raw()
+                heard = listen_file(raw)
+                print(f"[listen] heard {len(heard.split())} words", flush=True)
+                return self.send({"text": heard})
             b = json.loads(self.raw() or b"{}")
             if p == "/api/chat":
                 return self.send(chat(b.get("messages", []), b.get("tools", True), b.get("think", False)))
@@ -766,12 +799,22 @@ class H(BaseHTTPRequestHandler):
                 self.send_header("Content-Type", "application/x-ndjson")
                 self.send_header("Cache-Control", "no-cache")
                 self.end_headers()
+                msgs = b.get("messages", [])
+                print(f"[chat] {len(msgs)} messages", flush=True)
+                reply = ""
                 try:
-                    for ev in chat_stream(b.get("messages", []), b.get("tools", True), b.get("think", False)):
+                    for ev in chat_stream(msgs, b.get("tools", True), b.get("think", False)):
+                        if ev.get("type") == "delta":
+                            reply += ev.get("text", "")
                         self.wfile.write((json.dumps(ev) + "\n").encode())
                         self.wfile.flush()
                 except Exception as e:
-                    self.wfile.write((json.dumps({"type": "error", "message": str(e)[:300]}) + "\n").encode())
+                    print(f"[chat] stream ended early: {e.__class__.__name__}: {e}", flush=True)
+                    try:
+                        self.wfile.write((json.dumps({"type": "error", "message": str(e)[:300]}) + "\n").encode())
+                    except Exception:
+                        pass
+                print(f"[chat] reply: {len(reply)} chars", flush=True)
                 self.close_connection = True
                 return
             if p == "/api/speak":
