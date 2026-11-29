@@ -776,6 +776,20 @@ class H(BaseHTTPRequestHandler):
                     cfg["ngl"] = max(0, min(99, int(b["ngl"])))
                 save(ENGINES, e)
                 return self.send({"ok": True, "out": server_action(b["name"], "restart")})
+            if p == "/api/brain/delete":   # delete a downloaded brain (never the one in use)
+                path = os.path.realpath(str(b.get("path", "")))
+                if not path.startswith(os.path.realpath(MODELS) + os.sep) or not path.endswith(".gguf") or not os.path.isfile(path):
+                    raise ValueError("That isn't a brain file in your models folder.")
+                in_use = os.path.realpath(engines().get("brain", {}).get("model", "") or "/none") == path or \
+                    server_info()["brain"]["model"] == os.path.basename(path)
+                if in_use:
+                    raise ValueError("That brain is in use. Switch to another one first, then delete this one.")
+                gb = round(os.path.getsize(path) / 1e9, 2)
+                os.unlink(path)
+                parent = os.path.dirname(path)
+                if parent.startswith(os.path.realpath(BRAINS)) and not os.listdir(parent):
+                    os.rmdir(parent)
+                return self.send({"ok": True, "freed_gb": gb})
             if p == "/api/server":
                 return self.send({"ok": True, "out": server_action(b["name"], b["action"])})
             if p == "/api/download":

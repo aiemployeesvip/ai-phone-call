@@ -183,7 +183,7 @@ function loop(){if(!voice.on)return;const d=new Float32Array(voice.an.fftSize);v
   if(!blocked&&!voice.talking&&loud){voice.talking=true;voice.startedAt=now;voice.chunks=[];
     voice.rec=new MediaRecorder(voice.stream);voice.rec.ondataavailable=e=>voice.chunks.push(e.data);voice.rec.onstop=heard;voice.rec.start();vsetState()}
   if(voice.talking){if(loud)voice.quietSince=0;else if(!voice.quietSince)voice.quietSince=now;
-    if(voice.quietSince&&now-voice.quietSince>650){voice.talking=false;voice.quietSince=0;const long=now-voice.startedAt>600;voice.rec.long=long;voice.rec.stop();vsetState()}}
+    if(voice.quietSince&&now-voice.quietSince>400){voice.talking=false;voice.quietSince=0;const long=now-voice.startedAt>600;voice.rec.long=long;voice.rec.stop();vsetState()}}
   requestAnimationFrame(loop)}
 function echoOf(text){const w=text.toLowerCase().match(/[a-z0-9']+/g)||[],said=new Set((speech.said.toLowerCase().match(/[a-z0-9']+/g)||[]));
   return w.length>0&&w.filter(x=>said.has(x)).length/w.length>0.7}   // mostly words it just said itself
@@ -192,7 +192,9 @@ async function heard(){if(!this.long||!voice.on)return;try{const r=await api('/a
 $('voiceMode').onchange=()=>$('voiceMode').checked?voiceOn():voiceOff();
 // ---- brain
 async function loadBrains(){const L=await api('/api/brains'),cur=st.servers?.brain?.model||'';
-  $('brains').innerHTML=L.map(b=>`<div><div><b>${esc(b.name)}</b>${cur===b.name?'<span class="tag">in use</span>':''}<div class="muted">${b.gb} GB</div></div>${cur===b.name?'':`<button class="b go" onclick="useBrain(this,'${esc(b.path.replace(/\\/g,'\\\\'))}')">Use</button>`}</div>`).join('')||'<div class="muted">None yet. Add one below.</div>'}
+  $('brains').innerHTML=L.map(b=>`<div><div><b>${esc(b.name)}</b>${cur===b.name?'<span class="tag">in use</span>':''}<div class="muted">${b.gb} GB</div></div>${cur===b.name?'':`<div class="row"><button class="b go" onclick="useBrain(this,'${esc(b.path.replace(/\\/g,'\\\\'))}')">Use</button><button class="b" onclick="delBrain('${esc(b.path.replace(/\\/g,'\\\\'))}','${esc(b.name)}')">🗑 Delete</button></div>`}</div>`).join('')||'<div class="muted">None yet. Add one below.</div>'}
+async function delBrain(path,name){if(!confirm(`Delete ${name}? This removes the file from your computer.`))return;
+  try{const r=await api('/api/brain/delete',{path});say(`Deleted ${name} (freed ${r.freed_gb} GB).`)}catch(e){say(e)}loadBrains()}
 async function useBrain(btn,path){btn.disabled=true;btn.textContent='Loading… (about a minute)';try{await api('/api/use',{role:'brain',model:path})}catch(e){say(e)}status();loadBrains()}
 $('bsearch').onclick=async()=>{$('bres').innerHTML='<div class="muted">Searching…</div>';try{const L=await api('/api/hf/search?kind=brain&q='+encodeURIComponent($('bq').value));
   $('bres').innerHTML=L.map(m=>`<div><div><b>${esc(m.id)}</b><div class="muted">⬇ ${m.downloads.toLocaleString()} · ♥ ${m.likes}</div></div><button class="b" onclick="files(this,'${esc(m.id)}')">Show files</button></div>`).join('')||'<div class="muted">Nothing found.</div>'}catch(e){say(e)}};
