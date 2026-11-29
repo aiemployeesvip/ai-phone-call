@@ -1,4 +1,4 @@
-# AI Phone Call
+# AI Phone Studio
 
 **A local AI receptionist for a real phone number.** It reads and answers texts and picks up phone calls on a free
 [TextNow](https://www.textnow.com) number, and talks back in a natural voice, including one you clone by drag and drop.
@@ -42,8 +42,8 @@ TextNow (in Chrome, remote debugging on :9222)
 You need **Python 3.10+**, **Google Chrome**, and an **NVIDIA GPU with 8 GB** for the brain (Macs use Metal).
 
 ```bash
-git clone https://github.com/aiemployeesvip/ai-phone-call
-cd ai-phone-call
+git clone https://github.com/aiemployeesvip/ai-phone-studio
+cd ai-phone-studio
 python -m venv .venv
 ```
 
