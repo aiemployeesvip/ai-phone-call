@@ -10,7 +10,7 @@ The brain, ears and voice all run on your own computer.
 
 > **Low VRAM by design.** Built and tested on an **RTX 4070 Laptop GPU (8 GB VRAM) with 32 GB RAM**. No cloud, no Twilio bill.
 
-![Phone Studio: chatting with the brain, which searched the web and read two recipe pages by itself](docs/chat.png)
+![AI Phone Studio: chatting with the brain, which searched the web and read two recipe pages by itself](docs/chat.png)
 
 ## What it's good at
 
@@ -19,7 +19,7 @@ The brain, ears and voice all run on your own computer.
 - **Natural calls:** it waits for the caller to finish (`CALL_TURN_GAP_MS`), keeps spoken answers short, and you can listen in.
 - **Reading what people send:** pictures, voice messages and videos are understood, not ignored.
 - **Running itself:** `run.py` keeps TextNow and the watcher alive across crashes and reboots.
-- **Your choice of AI:** pick any brain, voice or ears from Hugging Face inside Phone Studio, like LM Studio. You're not stuck with ours.
+- **Your choice of AI:** pick any brain, voice or ears from Hugging Face inside AI Phone Studio, like LM Studio. You're not stuck with ours.
 
 ## How it works
 
@@ -92,7 +92,7 @@ The device names can be changed with `CALL_SINK` (where the caller is heard) and
 `python call_audio.py list` shows yours. Calls are tested on Linux; the Windows and macOS routes are new, so please open an
 issue if your setup differs.
 
-## Phone Studio: the control panel
+## AI Phone Studio: the control panel
 
 `python phone_studio.py`, then open **http://127.0.0.1:8095**. The header shows the four servers and the
 **Connected to TextNow** switch: on means the AI answers your texts and calls; off leaves them for you.
@@ -130,7 +130,7 @@ Tools run code on your computer, so **by text they only run for numbers you allo
 `TOOL_ALLOWED`). Empty means nobody by text; `anyone` opens them to every texter, so only do that for harmless tools.
 
 Piper voices and Whisper ears run through `voice_bridge.py`, which serves the same API as the built-in engines, so
-calls work the same whichever you pick. Phone Studio installs `piper-tts` or `faster-whisper` the first time you choose
+calls work the same whichever you pick. AI Phone Studio installs `piper-tts` or `faster-whisper` the first time you choose
 one. Your picks are saved in `engines.json`, and `start_models.py` starts whatever you picked.
 
 **Cloning a voice:** switch the voice to *Qwen3-TTS, clone mode*, then drop a 5–20 second clip of one person talking. It
@@ -143,7 +143,7 @@ writes down what's said with the ears (or you type it), and the clone is ready i
 |---|---|
 | `TEXTNOW_BOT=1` | answer texts with the brain |
 | `CALLS_ON=1` | pick up phone calls and talk |
-| `VOICE_NAME` | the voice for calls (Phone Studio sets it) |
+| `VOICE_NAME` | the voice for calls (AI Phone Studio sets it) |
 | `LLM_SYSTEM` | the receptionist's instructions: business name, hours, what to say |
 | `LLM_MAX_TOKENS`, `LLM_HISTORY` | reply length / how many past messages it remembers |
 | `CALL_TURN_GAP_MS` | how long a pause means the caller has finished talking |

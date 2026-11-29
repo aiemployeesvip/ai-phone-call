@@ -7,7 +7,7 @@ Each tool is custom_tools/<name>.json: {name, trigger, description, lang: "pytho
   - The input arrives on stdin and in the INPUT environment variable; SENDER has the number that texted.
   - The brain can also use enabled tools in the chat (it sees the name and description).
 Who may start tools BY TEXT: TOOL_ALLOWED in watcher.env (comma-separated numbers, or "anyone"). Empty = nobody.
-In Phone Studio's chat, on your own computer, they always work. Every run is logged in custom_tools/log.jsonl.
+In AI Phone Studio's chat, on your own computer, they always work. Every run is logged in custom_tools/log.jsonl.
 """
 import json
 import os

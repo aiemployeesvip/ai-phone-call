@@ -9,7 +9,7 @@ Text-to-speech (the AI's voice)  POST /v1/audio/speech {input, voice, response_f
 Speech-to-text (the AI's ears)   POST /v1/audio/transcriptions (a file)                -> {"text": ...}
                                  WebSocket /v1/audio/transcriptions/realtime (calls): send 16 kHz 16-bit mono audio,
                                  get "...transcription.delta" and "...transcription.completed" events after each pause.
-Needs: piper-tts (tts) or faster-whisper (stt), numpy. Phone Studio installs them for you.
+Needs: piper-tts (tts) or faster-whisper (stt), numpy. AI Phone Studio installs them for you.
 """
 import argparse
 import base64

@@ -420,7 +420,7 @@ class Bot:
             log(f"rate limit: not replying to {who}")
             return
         now_t = time.time()
-        # Your own tools (Phone Studio -> Tools): a text starting with a tool's trigger runs its script.
+        # Your own tools (AI Phone Studio -> Tools): a text starting with a tool's trigger runs its script.
         try:
             import custom_tools
             tool, arg = custom_tools.match(text)

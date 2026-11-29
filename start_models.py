@@ -139,7 +139,7 @@ ENGINES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "engines
 
 
 def engines():
-    """What Phone Studio picked: {"brain": {"model": path}, "voice": {"engine": ..., "model": ...}, "ears": {...}}."""
+    """What AI Phone Studio picked: {"brain": {"model": path}, "voice": {"engine": ..., "model": ...}, "ears": {...}}."""
     try:
         return json.load(open(ENGINES_FILE))
     except (OSError, ValueError):
@@ -233,7 +233,7 @@ def start_voice():
 
 
 def load_cloned_voices():
-    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "voices")   # Phone Studio saves them next to itself
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "voices")   # AI Phone Studio saves them next to itself
     vdir = os.path.expanduser(env("VOICE_DIR", here if os.path.isdir(here) else "~/.local/share/textnow-app/voices"))
     for wav in glob.glob(os.path.join(vdir, "*.wav")):
         txt = wav[:-4] + ".txt"

@@ -4,7 +4,7 @@
     python run.py              TextNow in its own Chrome window + the watcher (texts and calls), restarted if they stop
     python run.py --no-chrome  only the watcher (Chrome is already open with --remote-debugging-port=9222)
 
-Settings come from watcher.env (same folder), reread every time the watcher starts. Phone Studio restarts the
+Settings come from watcher.env (same folder), reread every time the watcher starts. AI Phone Studio restarts the
 watcher by creating a file named "restart" here. Logs: watcher.log and chrome.log.
 """
 import os
@@ -24,7 +24,7 @@ URL = os.environ.get("TEXTNOW_URL", "https://www.textnow.com/messaging")
 SYSTEM = platform.system()
 ALIVE = HERE / "watcher.alive"
 RESTART = HERE / "restart"
-STOP = HERE / "stop"          # Phone Studio's Servers tab: stop the phone bridge
+STOP = HERE / "stop"          # AI Phone Studio's Servers tab: stop the phone bridge
 
 
 def chrome_path():
@@ -102,7 +102,7 @@ def keep_watcher():
         while p.poll() is None:
             ALIVE.write_text(str(time.time()))
             if STOP.exists():
-                print("stopping (asked by Phone Studio)", flush=True)
+                print("stopping (asked by AI Phone Studio)", flush=True)
                 p.terminate()
                 ALIVE.unlink(missing_ok=True)
                 STOP.unlink(missing_ok=True)

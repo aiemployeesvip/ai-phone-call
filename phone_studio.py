@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phone Studio: the control panel for AI Phone Call. Run it, then open http://127.0.0.1:8095
+"""AI Phone Studio: the control panel for AI Phone Call. Run it, then open http://127.0.0.1:8095
 
     python phone_studio.py
 
@@ -913,5 +913,5 @@ PAGE = open(os.path.join(HERE, "phone_studio.html"), encoding="utf-8").read() if
 if __name__ == "__main__":
     threading.Thread(target=keep_registered, daemon=True).start()
     threading.Thread(target=keep_alive, daemon=True).start()
-    print(f"Phone Studio: http://127.0.0.1:{PORT}")
+    print(f"AI Phone Studio: http://127.0.0.1:{PORT}")
     Server(("127.0.0.1", PORT), H).serve_forever()
