@@ -161,7 +161,7 @@ writes down what's said with the ears (or you type it), and the clone is ready i
 | `LLM_MAX_TOKENS`, `LLM_HISTORY` | reply length / how many past messages it remembers |
 | `CALL_TURN_GAP_MS` | how long a pause means the caller has finished talking |
 | `CALL_SINK`, `BOT_SINK` | call audio devices (see above) |
-| `OWL_ALLOWED`, `TEXTNOW_OWL_TASKS` | who may run desktop tasks by text (with [GUI-Owl Agent](https://github.com/aiemployeesvip/gui-owl-agent)) |
+| `OWL_ALLOWED`, `TEXTNOW_OWL_TASKS` | who may run desktop tasks by text (with [Automate Anything](https://github.com/aiemployeesvip/automate-anything)) |
 | `TEXTNOW_WEBHOOK` | also POST every event to this URL ([AI Staff](https://github.com/aiemployeesvip/ai-staff-app) uses this) |
 | `TOOL_ALLOWED` | numbers allowed to start your tools by text (or `anyone`); empty = nobody |
 | `MORGAN_ON` | `1` = hand normal texts to AI Staff first (falls back to the brain if it isn't running); `0` = the brain answers |
@@ -190,7 +190,7 @@ Use it within TextNow's terms and your local laws on automated calls and texts, 
 
 ## Related projects
 [AI Staff](https://github.com/aiemployeesvip/ai-staff-app) ·
-[GUI-Owl Agent](https://github.com/aiemployeesvip/gui-owl-agent) ·
+[Automate Anything](https://github.com/aiemployeesvip/automate-anything) ·
 [Motion Studio](https://github.com/aiemployeesvip/motion-studio)
 
 ## Licence
