@@ -146,10 +146,10 @@ let history=[],busy=false;
 const md=t=>esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/(^|\s)\*(\S[^*]*?)\*(?=\s|$)/g,'$1<i>$2</i>').replace(/`([^`]+)`/g,'<code>$1</code>').replace(/(https?:\/\/[^\s<)]+)/g,'<a href="$1" target="_blank" rel="noopener">$1</a>');
 function bubble(cls,text){const d=document.createElement('div');d.className='msg '+cls;if(cls==='ai')d.innerHTML=md(text);else d.textContent=text;$('msgs').append(d);$('msgs').scrollTop=1e9;return d}
 // speech queue: each sentence is turned into audio as soon as it's written, and played in order
-const speech={q:[],playing:false,
-  add(text){text=text.replace(/[*_`#>]/g,'').trim();if(!text||!$('speakOn').checked)return;
+const speech={q:[],playing:false,lastEnd:0,said:'',
+  add(text){text=text.replace(/[*_`#>]/g,'').trim();if(!text||!$('speakOn').checked)return;this.said=(this.said+' '+text).slice(-600);
     const p=api('/api/speak',{text}).catch(()=>null);this.q.push(p);if(!this.playing)this.next()},
-  async next(){const p=this.q.shift();if(!p){this.playing=false;vsetState();return}this.playing=true;vsetState();
+  async next(){const p=this.q.shift();if(!p){this.playing=false;this.lastEnd=performance.now();vsetState();return}this.playing=true;vsetState();
     const b=await p;if(!b){return this.next()}const a=new Audio(URL.createObjectURL(b));a.onended=a.onerror=()=>this.next();a.play().catch(()=>this.next())},
   stop(){this.q=[];this.playing=false}};
 async function send(text){text=(text??$('say').value).trim();if(!text||busy)return;$('say').value='';bubble('me',text);history.push({role:'user',content:text});
@@ -176,7 +176,8 @@ async function voiceOn(){try{voice.stream=await navigator.mediaDevices.getUserMe
   voice.on=true;vsetState();loop()}
 function voiceOff(){voice.on=false;try{voice.rec?.state==='recording'&&voice.rec.stop()}catch{}voice.stream?.getTracks().forEach(t=>t.stop());voice.ctx?.close();voice.rec=null;vsetState()}
 function loop(){if(!voice.on)return;const d=new Float32Array(voice.an.fftSize);voice.an.getFloatTimeDomainData(d);
-  const rms=Math.sqrt(d.reduce((a,x)=>a+x*x,0)/d.length),now=performance.now(),blocked=busy||speech.playing;
+  const rms=Math.sqrt(d.reduce((a,x)=>a+x*x,0)/d.length),now=performance.now(),blocked=busy||speech.playing||speech.q.length>0||now-speech.lastEnd<900;
+  if(blocked&&voice.talking){voice.talking=false;voice.quietSince=0;voice.rec.long=false;voice.rec.stop()}   // it was hearing itself: throw that away
   if(!voice.talking)voice.floor=voice.floor*0.95+rms*0.05;                       // learn the room's background noise
   const loud=rms>Math.max(0.015,voice.floor*3);
   if(!blocked&&!voice.talking&&loud){voice.talking=true;voice.startedAt=now;voice.chunks=[];
@@ -184,7 +185,10 @@ function loop(){if(!voice.on)return;const d=new Float32Array(voice.an.fftSize);v
   if(voice.talking){if(loud)voice.quietSince=0;else if(!voice.quietSince)voice.quietSince=now;
     if(voice.quietSince&&now-voice.quietSince>650){voice.talking=false;voice.quietSince=0;const long=now-voice.startedAt>600;voice.rec.long=long;voice.rec.stop();vsetState()}}
   requestAnimationFrame(loop)}
-async function heard(){if(!this.long||!voice.on)return;try{const r=await api('/api/listen',new Blob(voice.chunks),true);if(r.text&&r.text.replace(/[^a-z0-9]/gi,'').length>1)send(r.text)}catch(e){console.warn(e)}}
+function echoOf(text){const w=text.toLowerCase().match(/[a-z0-9']+/g)||[],said=new Set((speech.said.toLowerCase().match(/[a-z0-9']+/g)||[]));
+  return w.length>0&&w.filter(x=>said.has(x)).length/w.length>0.7}   // mostly words it just said itself
+async function heard(){if(!this.long||!voice.on)return;try{const r=await api('/api/listen',new Blob(voice.chunks),true);
+  if(r.text&&r.text.replace(/[^a-z0-9]/gi,'').length>1){if(echoOf(r.text)){console.log('ignored its own echo:',r.text);return}send(r.text)}}catch(e){console.warn(e)}}
 $('voiceMode').onchange=()=>$('voiceMode').checked?voiceOn():voiceOff();
 // ---- brain
 async function loadBrains(){const L=await api('/api/brains'),cur=st.servers?.brain?.model||'';
