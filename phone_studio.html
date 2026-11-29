@@ -31,6 +31,7 @@ progress{width:160px}
 .msg{max-width:80%;padding:9px 13px;border-radius:14px;white-space:pre-wrap}.me{align-self:flex-end;background:var(--me)}.ai{align-self:flex-start;background:var(--ai)}
 .toolnote{align-self:flex-start;font-size:12px;color:var(--muted);border-left:3px solid var(--accent);padding-left:8px}
 #mic.rec{background:var(--bad);color:#fff;border-color:var(--bad)}
+.seg{display:inline-flex;gap:0}.seg .b{border-radius:0}.seg .b:first-child{border-radius:8px 0 0 8px}.seg .b:last-child{border-radius:0 8px 8px 0}
 .servers{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
 .srv{border:1px solid var(--line);border-radius:10px;padding:12px}.srv b{font-size:16px}
 #drop{border:2px dashed var(--line);border-radius:12px;padding:24px 16px;text-align:center;cursor:pointer;background:var(--soft)}#drop.over{border-color:var(--accent)}
@@ -51,12 +52,14 @@ label.l{display:block;margin-top:10px;font-size:14px}
     <label class="switch" title="Always listening: it sends when you stop talking, and speaks the answer as it's written"><input type="checkbox" id="voiceMode"> 🎙 Voice mode</label>
     <span id="vstate" class="muted"></span>
     <label><input type="checkbox" id="speakOn" checked> 🔊 Speak answers out loud</label>
-    <label><input type="checkbox" id="toolsOn" checked> 🛠 Let it use tools</label><button class="b" id="clear">Clear chat</button></div>
+    <label><input type="checkbox" id="toolsOn" checked> 🛠 Let it use tools</label>
+    <label title="Thinking makes hard questions smarter but every answer slower (off is best for voice)"><input type="checkbox" id="thinkOn"> 🧠 Think first</label><button class="b" id="clear">Clear chat</button></div>
   <p class="muted" style="margin:8px 0 0">Your own tools work here too: start a message with a tool's trigger (see the Tools tab).</p>
 </div></section>
 
 <section class="tab" id="t-servers"><div class="card"><h2>Servers</h2>
-  <p class="muted">The four parts of AI Phone Call. Each runs on your computer.</p>
+  <p class="muted">The four parts of AI Phone Call. Each runs on your computer. Pick CPU or GPU for each: on an 8 GB card, the brain and the voice on the GPU and the ears on the CPU is fastest.</p>
+  <p class="muted" id="gpuline"></p>
   <div class="servers" id="srvs"></div></div>
   <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Log</h2><select id="logname" style="width:auto"><option value="brain">brain</option><option value="voice">voice</option><option value="ears">ears</option><option value="phone">phone bridge</option></select></div>
   <pre id="log" style="margin-top:10px">…</pre></div></section>
@@ -122,12 +125,18 @@ $('nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;document.qu
 // ---- status + header
 const NAMES={brain:'Brain',voice:'Voice',ears:'Ears',phone:'Phone bridge'};
 async function status(){try{st=await api('/api/status')}catch{return}
-  $('pills').innerHTML=Object.entries(st.servers).map(([k,v])=>`<span class="dot${v.up?' on':''}" title="${esc(v.model)}"><i></i>${NAMES[k]}</span>`).join('');
+  $('pills').innerHTML=Object.entries(st.servers).filter(([k])=>NAMES[k]).map(([k,v])=>`<span class="dot${v.up?' on':''}" title="${esc(v.model)}"><i></i>${NAMES[k]}</span>`).join('');
   if(document.activeElement!==$('tn'))$('tn').checked=st.textnow;
-  $('srvs').innerHTML=Object.entries(st.servers).map(([k,v])=>`<div class="srv"><b>${NAMES[k]}</b> <span class="dot${v.up?' on':''}" style="font-size:12px"><i></i>${v.up?'running':'stopped'}</span>
-    <div class="muted">port ${v.port} · ${esc(v.model)||'—'}</div><div class="row" style="margin-top:8px">${v.up?`<button class="b" onclick="srv('${k}','restart')">Restart</button><button class="b" onclick="srv('${k}','stop')">Stop</button>`:`<button class="b go" onclick="srv('${k}','start')">Start</button>`}</div></div>`).join('');
+  const g=st.servers.gpu;$('gpuline').textContent=g?`GPU memory: ${(g.used/1024).toFixed(1)} of ${(g.total/1024).toFixed(1)} GB used`:'No NVIDIA GPU found: everything runs on the CPU.';
+  if(!document.querySelector('#srvs input:focus'))$('srvs').innerHTML=Object.entries(st.servers).filter(([k])=>NAMES[k]).map(([k,v])=>`<div class="srv"><b>${NAMES[k]}</b> <span class="dot${v.up?' on':''}" style="font-size:12px"><i></i>${v.up?'running':'stopped'}</span>
+    <div class="muted">port ${v.port} · ${esc(v.model)||'—'}</div>
+    ${k==='phone'?'<div class="muted" style="margin-top:8px">No GPU needed</div>':`<div class="seg" style="margin-top:8px">${['cpu','gpu'].concat(k==='voice'?['auto']:[]).map(d=>`<button class="b${(v.device||'')===d?' go':''}" onclick="dev('${k}','${d}')" title="${d==='auto'?'GPU when there is room, otherwise CPU':''}">${d.toUpperCase()}</button>`).join('')}</div>`}
+    ${k==='brain'&&v.device!=='cpu'?`<div class="row" style="margin-top:6px"><label class="muted">GPU layers <input type="number" min="0" max="99" value="${v.ngl}" id="ngl" style="width:70px"></label><button class="b" onclick="dev('brain','gpu',+$('ngl').value)">Apply</button></div><div class="muted">99 = all (fastest). Fewer leaves room for the voice.</div>`:''}
+    <div class="row" style="margin-top:8px">${v.up?`<button class="b" onclick="srv('${k}','restart')">Restart</button><button class="b" onclick="srv('${k}','stop')">Stop</button>`:`<button class="b go" onclick="srv('${k}','start')">Start</button>`}</div></div>`).join('');
   renderVoice();renderEars();renderDownloads()}
 $('tn').onchange=()=>api('/api/textnow',{on:$('tn').checked}).then(status).catch(say);
+async function dev(name,device,ngl){document.querySelectorAll('#srvs button').forEach(b=>b.disabled=true);
+  try{await api('/api/device',{name,device,ngl})}catch(e){say(e)}status();loadLog()}
 async function srv(name,action){const btns=document.querySelectorAll('#srvs button');btns.forEach(b=>b.disabled=true);
   try{await api('/api/server',{name,action})}catch(e){say(e)}status();loadLog()}
 async function loadLog(){const r=await api('/api/log?name='+$('logname').value);$('log').textContent=r.text;$('log').scrollTop=1e9}
@@ -145,7 +154,7 @@ const speech={q:[],playing:false,
   stop(){this.q=[];this.playing=false}};
 async function send(text){text=(text??$('say').value).trim();if(!text||busy)return;$('say').value='';bubble('me',text);history.push({role:'user',content:text});
   busy=true;vsetState();$('send').disabled=true;const out=bubble('ai','…');let full='',spoken=0;
-  try{const r=await fetch('/api/chat/stream',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:history.slice(-16),tools:$('toolsOn').checked})});
+  try{const r=await fetch('/api/chat/stream',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:history.slice(-16),tools:$('toolsOn').checked,think:$('thinkOn').checked})});
     const reader=r.body.getReader(),dec=new TextDecoder();let buf='';
     for(;;){const {value,done}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
       while((i=buf.indexOf('\n'))>=0){const line=buf.slice(0,i);buf=buf.slice(i+1);if(!line.trim())continue;const e=JSON.parse(line);
@@ -173,7 +182,7 @@ function loop(){if(!voice.on)return;const d=new Float32Array(voice.an.fftSize);v
   if(!blocked&&!voice.talking&&loud){voice.talking=true;voice.startedAt=now;voice.chunks=[];
     voice.rec=new MediaRecorder(voice.stream);voice.rec.ondataavailable=e=>voice.chunks.push(e.data);voice.rec.onstop=heard;voice.rec.start();vsetState()}
   if(voice.talking){if(loud)voice.quietSince=0;else if(!voice.quietSince)voice.quietSince=now;
-    if(voice.quietSince&&now-voice.quietSince>800){voice.talking=false;voice.quietSince=0;const long=now-voice.startedAt>600;voice.rec.long=long;voice.rec.stop();vsetState()}}
+    if(voice.quietSince&&now-voice.quietSince>650){voice.talking=false;voice.quietSince=0;const long=now-voice.startedAt>600;voice.rec.long=long;voice.rec.stop();vsetState()}}
   requestAnimationFrame(loop)}
 async function heard(){if(!this.long||!voice.on)return;try{const r=await api('/api/listen',new Blob(voice.chunks),true);if(r.text&&r.text.replace(/[^a-z0-9]/gi,'').length>1)send(r.text)}catch(e){console.warn(e)}}
 $('voiceMode').onchange=()=>$('voiceMode').checked?voiceOn():voiceOff();

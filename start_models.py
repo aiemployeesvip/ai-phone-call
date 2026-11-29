@@ -147,7 +147,8 @@ def start_bridge(role, name, port):
     """Piper voices / Whisper ears, served by voice_bridge.py with the same API as the built-in engines."""
     e = engines().get(name, {})
     bridge = os.path.join(os.path.dirname(os.path.abspath(__file__)), "voice_bridge.py")
-    p = launch(name, [sys.executable, bridge, role, "--engine", e["engine"], "--model", e["model"], "--port", str(port)])
+    p = launch(name, [sys.executable, bridge, role, "--engine", e["engine"], "--model", e["model"], "--port", str(port)],
+               {"STT_DEVICE": "cuda" if e.get("device") == "gpu" else "cpu"})
     return f"up ({e['engine']}: {os.path.basename(e['model'])})" if wait(p, port, 300) else "didn't start, see " + os.path.join(LOGS, f"{name}.log")
 
 
@@ -156,14 +157,17 @@ def start_brain():
     model = env("BONSAI_MODEL", None) or engines().get("brain", {}).get("model") or first(f"{MODELS}/bonsai/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf", f"{MODELS}/bonsai/Ternary-Bonsai-2*-PTQ1_0.gguf")
     if not server or not model:
         return f"skipped: need llama-server ({server or 'not found'}) and Bonsai in {MODELS}/bonsai ({model or 'not found'})"
-    ngl = int(env("BONSAI_NGL", "99"))
+    be = engines().get("brain", {})
+    cpu = be.get("device") == "cpu"
+    ngl = 0 if cpu else int(env("BONSAI_NGL", str(be.get("ngl") or 99)))
     while ngl >= 0:
         p = launch("brain", [server, "-m", model, "--host", "127.0.0.1", "--port", "8082", "-ngl", str(ngl),
-                             "-c", env("BONSAI_CTX", "16384"), "-np", "1", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"])
+                             "-c", env("BONSAI_CTX", str(engines().get("brain", {}).get("ctx") or 8192)), "-np", "1", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"],
+                   {"CUDA_VISIBLE_DEVICES": ""} if cpu else None)
         if wait(p, 8082, 300):
-            return f"up ({os.path.basename(model)}, {ngl} GPU layers)"
+            return f"up ({os.path.basename(model)}, {'on the CPU' if cpu else f'{ngl} GPU layers'})"
         stop(p)
-        if not out_of_memory("brain"):
+        if cpu or not out_of_memory("brain"):
             return "didn't start, see " + os.path.join(LOGS, "brain.log")
         ngl = min(ngl, 64) - 4
     return "doesn't fit on this GPU, see " + os.path.join(LOGS, "brain.log")
@@ -206,7 +210,13 @@ def start_voice():
     codec = env("TTS_CODEC", None) or first(f"{mdir}/qwen-tokenizer-12hz-Q4_K_M.gguf")
     if not server or not model or not codec:
         return f"skipped: need qwentts.cpp's tts-server and its models in {mdir}"
-    devices = ("CUDA0", "CPU") if free_vram_mib() >= int(env("VOICE_GPU_MIN_FREE", "2500")) else ("CPU",)   # it needs room to decode
+    want = e.get("device", "auto")
+    if want == "cpu":
+        devices = ("CPU",)
+    elif want == "gpu":
+        devices = ("CUDA0", "CPU")   # GPU, and the CPU only if the GPU fails
+    else:
+        devices = ("CUDA0", "CPU") if free_vram_mib() >= int(env("VOICE_GPU_MIN_FREE", "1800")) else ("CPU",)   # it needs room to decode
     for device in devices:
         p = launch("voice", [server, "--model", model, "--codec", codec, "--device", device, "--host", "127.0.0.1", "--port", "8083",
                              "--lang", "English"], {"QWENTTS_CTX": env("TTS_CTX", "1024")})
@@ -244,8 +254,9 @@ def start_ears():
     model = env("EARS_MODEL", None) or first("~/nemo-speech.cpp/models/nemotron-speech-streaming-en-0.6b*.gguf")
     if not server or not model:
         return "skipped: need nemo-speech.cpp and the Nemotron speech model in ~/nemo-speech.cpp/models"
-    p = launch("ears", [server, "serve", "--asr-model", model, "--device", "cpu", "--host", "127.0.0.1", "--port", "8084", "--no-ui"])
-    return "up (on the CPU)" if wait(p, 8084, 180, need_healthy=False) else "didn't start, see " + os.path.join(LOGS, "ears.log")
+    dev = "cuda" if e.get("device") == "gpu" else "cpu"
+    p = launch("ears", [server, "serve", "--asr-model", model, "--device", dev, "--host", "127.0.0.1", "--port", "8084", "--no-ui"])
+    return f"up (on the {'GPU' if dev == 'cuda' else 'CPU'})" if wait(p, 8084, 180, need_healthy=False) else "didn't start, see " + os.path.join(LOGS, "ears.log")
 
 
 STARTERS = {"brain": start_brain, "eyes": start_eyes, "voice": start_voice, "ears": start_ears}

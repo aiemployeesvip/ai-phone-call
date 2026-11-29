@@ -191,6 +191,15 @@ def server_info():
                  "model": {"whisper": ears.get("model", ""), "custom": ears.get("url", "")}.get(ears.get("engine"), "Nemotron Speech 0.6B")},
         "phone": {"port": 9222, "up": watcher_alive(), "model": "TextNow + watcher"},
     }
+    for k in ("brain", "voice", "ears"):   # CPU or GPU, as picked in the Servers tab
+        out[k]["device"] = e.get(k, {}).get("device") or {"brain": "gpu", "voice": "auto", "ears": "cpu"}[k]
+    out["brain"]["ngl"] = e.get("brain", {}).get("ngl") or 99
+    try:
+        used, total = subprocess.run(["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"],
+                                     capture_output=True, text=True, timeout=5).stdout.split(",")[:2]
+        out["gpu"] = {"used": int(used), "total": int(total)}
+    except Exception:
+        out["gpu"] = None
     return out
 
 
@@ -510,7 +519,7 @@ def text_log(n=60):
     return sorted(rows, key=lambda r: r["at"], reverse=True)[:n]
 
 
-def chat(messages, use_tools=True):
+def chat(messages, use_tools=True, think=False):
     last = (messages[-1].get("content") if messages else "") or ""
     tool, arg = custom_tools.match(last)
     if tool:   # your own trigger typed in the chat: run the script directly
@@ -532,7 +541,7 @@ def chat(messages, use_tools=True):
     for rnd in range(7):
         last = rnd == 6
         body = {"messages": msgs + ([{"role": "user", "content": "That's enough research: answer my question now with what you found."}] if last else []),
-                "max_tokens": 700, "temperature": 0.7}
+                "max_tokens": 700, "temperature": 0.7, "chat_template_kwargs": {"enable_thinking": bool(think)}}
         if specs and not last:   # the last round has no tools, so it always ends with an answer
             body["tools"] = specs
         m = json.loads(jpost(f"{BRAIN}/v1/chat/completions", body, 300)[1])["choices"][0]["message"]
@@ -557,7 +566,7 @@ def chat(messages, use_tools=True):
     return {"reply": "(no answer)", "tools": used}
 
 
-def chat_stream(messages, use_tools=True):
+def chat_stream(messages, use_tools=True, think=False):
     """Like chat(), but yields events as they happen: {"type": "tool"|"delta"|"done"|"error", ...}.
     The brain's words stream out token by token (so the page can start speaking the first sentence right away)."""
     last = (messages[-1].get("content") if messages else "") or ""
@@ -581,7 +590,8 @@ def chat_stream(messages, use_tools=True):
     for rnd in range(7):
         final = rnd == 6
         body = {"messages": msgs + ([{"role": "user", "content": "That's enough research: answer now with what you found."}] if final else []),
-                "max_tokens": 700, "temperature": 0.7, "stream": True}
+                "max_tokens": 700, "temperature": 0.7, "stream": True,
+                "chat_template_kwargs": {"enable_thinking": bool(think)}}   # thinking off = it starts answering right away
         if specs and not final:
             body["tools"] = specs
         req = urllib.request.Request(f"{BRAIN}/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
@@ -694,14 +704,14 @@ class H(BaseHTTPRequestHandler):
                 return self.send({"text": listen_file(self.raw())})
             b = json.loads(self.raw() or b"{}")
             if p == "/api/chat":
-                return self.send(chat(b.get("messages", []), b.get("tools", True)))
+                return self.send(chat(b.get("messages", []), b.get("tools", True), b.get("think", False)))
             if p == "/api/chat/stream":   # newline-delimited JSON events, sent as they happen
                 self.send_response(200)
                 self.send_header("Content-Type", "application/x-ndjson")
                 self.send_header("Cache-Control", "no-cache")
                 self.end_headers()
                 try:
-                    for ev in chat_stream(b.get("messages", []), b.get("tools", True)):
+                    for ev in chat_stream(b.get("messages", []), b.get("tools", True), b.get("think", False)):
                         self.wfile.write((json.dumps(ev) + "\n").encode())
                         self.wfile.flush()
                 except Exception as e:
@@ -716,6 +726,14 @@ class H(BaseHTTPRequestHandler):
                 set_env("CALLS_ON", on)
                 restart_watcher()
                 return self.send({"ok": True, "on": on == "1"})
+            if p == "/api/device":   # move a server between CPU and GPU (and the brain's GPU layers), then restart it
+                e = engines()
+                cfg = e.setdefault(b["name"], {})
+                cfg["device"] = b["device"]
+                if b.get("ngl") is not None:
+                    cfg["ngl"] = max(0, min(99, int(b["ngl"])))
+                save(ENGINES, e)
+                return self.send({"ok": True, "out": server_action(b["name"], "restart")})
             if p == "/api/server":
                 return self.send({"ok": True, "out": server_action(b["name"], b["action"])})
             if p == "/api/download":

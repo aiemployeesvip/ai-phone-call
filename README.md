@@ -100,7 +100,7 @@ issue if your setup differs.
 | Tab | What you can do |
 |---|---|
 | 💬 **Chat** | Talk to the brain. Type, or turn on **🎙 Voice mode**: it listens all the time, sends when you pause, and **speaks the answer while it's still being written** (sentence by sentence). It uses tools by itself. |
-| 🖥 **Servers** | Brain, voice, ears and the phone bridge: running or not, port, model, **Start / Stop / Restart**, and each one's log. |
+| 🖥 **Servers** | Brain, voice, ears and the phone bridge: running or not, port, model, **CPU / GPU switch** for each, the brain's **GPU layers**, GPU memory used, **Start / Stop / Restart**, and each one's log. |
 | 🧠 **Brain** | Your GGUF models, and **search Hugging Face** for any other (Qwen, Llama, Gemma, Bonsai…). Download with a progress bar, then **Use** it. |
 | 🔊 **Voice** | Qwen3-TTS named voices or clone mode, **any Piper voice** from Hugging Face (hundreds, 40+ languages), or your own OpenAI-style server. Drag-and-drop **voice cloning**, **Test** and **Use for calls**. |
 | 👂 **Ears** | Nemotron (built in), **any faster-whisper model** from Hugging Face, or your own server. |
@@ -113,6 +113,11 @@ issue if your setup differs.
 | Voice mode (listening, then speaking) | Your own tools + text log |
 |---|---|
 | ![Voice mode](docs/voice-mode.png) | ![Tools tab](docs/tools.png) |
+
+### Fastest voice chat on an 8 GB card
+Put the **brain and the voice on the GPU** and the **ears on the CPU** (Servers tab), keep **🧠 Think first** off, and give the brain as
+many GPU layers as still leave room for the voice (63 of 64 for Bonsai 27B on an RTX 4070 Laptop). Measured: the voice makes
+speech 6× faster than real time, and the answer starts playing about 3 s after you stop talking.
 
 ### Your own tools (text a trigger, run a script)
 
