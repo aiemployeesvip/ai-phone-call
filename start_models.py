@@ -294,8 +294,8 @@ def main():
     for name in ("brain", "voice", "eyes", "ears"):   # brain first: it needs the most GPU memory
         if name not in want:
             continue
-        if answers(PORTS[name]):
-            print(f"{name:6} :{PORTS[name]}  already running")
+        if answers(PORTS[name]) or not port_free(PORTS[name]):
+            print(f"{name:6} :{PORTS[name]}  already running (or still starting)")
             continue
         print(f"{name:6} :{PORTS[name]}  starting...", flush=True)
         print(f"{name:6} :{PORTS[name]}  {STARTERS[name]()}", flush=True)

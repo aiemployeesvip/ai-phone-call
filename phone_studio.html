@@ -55,6 +55,9 @@ label.l{display:block;margin-top:10px;font-size:14px}
     <label><input type="checkbox" id="toolsOn" checked> 🛠 Let it use tools</label>
     <label title="Thinking makes hard questions smarter but every answer slower (off is best for voice)"><input type="checkbox" id="thinkOn"> 🧠 Think first</label><button class="b" id="clear">Clear chat</button></div>
   <p class="muted" style="margin:8px 0 0">Your own tools work here too: start a message with a tool's trigger (see the Tools tab).</p>
+  <details style="margin-top:8px"><summary class="muted">✏️ Instructions for the brain (personality, how long to answer)</summary>
+    <textarea id="sysp" rows="3" style="margin-top:6px"></textarea>
+    <div class="row" style="margin-top:6px"><button class="b go" id="sysSave">Save</button><button class="b" id="sysReset">Back to default</button><span id="sysMsg" class="muted"></span></div></details>
 </div></section>
 
 <section class="tab" id="t-servers"><div class="card"><h2>Servers</h2>
@@ -272,5 +275,8 @@ async function loadTools(){const r=await api('/api/tools');myTools=r.mine;
   if(r.log.length)$('toollog').innerHTML=r.log.slice().reverse().map(l=>`<div><div><b>${esc(l.name)}</b> <span class="muted">${esc(l.at)} ${esc(l.args)}</span><div class="muted">${esc(l.result)}</div></div></div>`).join('');
   loadTextLog()}
 if(!$('tCode').value)newTool();
+api('/api/system').then(r=>{$('sysp').value=r.system;$('sysp').dataset.def=r.default});
+$('sysSave').onclick=()=>api('/api/system',{system:$('sysp').value}).then(()=>$('sysMsg').textContent='Saved.').catch(say);
+$('sysReset').onclick=()=>{$('sysp').value=$('sysp').dataset.def;$('sysSave').click()};
 status();setInterval(status,4000);
 </script></body></html>

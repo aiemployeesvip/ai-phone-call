@@ -564,13 +564,12 @@ def chat(messages, use_tools=True, think=False):
         specs.append({"type": "function", "function": {"name": "my_" + t["name"], "description": t["description"] or f"Run the {t['name']} script.",
                       "parameters": {"type": "object", "properties": {"input": {"type": "string", "description": "what to pass to the script"}}, "required": []}}})
     mine = {"my_" + t["name"]: t for t in mine}
-    msgs = [{"role": "system", "content": "You are a helpful assistant. Keep answers short and friendly. Use tools only when they help, "
-                                          "at most a few times, then answer."}] + list(messages)
+    msgs = [{"role": "system", "content": system_prompt()}] + list(messages)
     used = []
     for rnd in range(7):
         last = rnd == 6
         body = {"messages": msgs + ([{"role": "user", "content": "That's enough research: answer my question now with what you found."}] if last else []),
-                "max_tokens": 700, "temperature": 0.7, "chat_template_kwargs": {"enable_thinking": bool(think)}}
+                "max_tokens": 2000, "temperature": 0.7, "chat_template_kwargs": {"enable_thinking": bool(think)}}
         if specs and not last:   # the last round has no tools, so it always ends with an answer
             body["tools"] = specs
         m = json.loads(jpost(f"{BRAIN}/v1/chat/completions", body, 300)[1])["choices"][0]["message"]
@@ -593,6 +592,13 @@ def chat(messages, use_tools=True, think=False):
             del tool_log[:-100]
             msgs.append({"role": "tool", "tool_call_id": c.get("id", name), "content": str(result)})
     return {"reply": "(no answer)", "tools": used}
+
+
+DEFAULT_SYSTEM = "You are a helpful, friendly assistant. Answer as fully as the question needs: a story gets a real story, a quick question gets a quick answer. Use natural spoken sentences (your answers may be read out loud). Use tools only when they help, then answer."
+
+
+def system_prompt():
+    return load(STATE, {}).get("system") or DEFAULT_SYSTEM
 
 
 def trim(messages, budget_chars=12000):
@@ -627,12 +633,11 @@ def chat_stream(messages, use_tools=True, think=False):
         specs.append({"type": "function", "function": {"name": "my_" + t["name"], "description": t["description"] or f"Run the {t['name']} script.",
                       "parameters": {"type": "object", "properties": {"input": {"type": "string"}}, "required": []}}})
     mine = {"my_" + t["name"]: t for t in mine}
-    msgs = [{"role": "system", "content": "You are a helpful assistant. Keep answers short, friendly and easy to say out loud. "
-                                          "Use tools only when they help, at most a few times, then answer."}] + list(messages)
+    msgs = [{"role": "system", "content": system_prompt()}] + list(messages)
     for rnd in range(7):
         final = rnd == 6
         body = {"messages": msgs + ([{"role": "user", "content": "That's enough research: answer now with what you found."}] if final else []),
-                "max_tokens": 700, "temperature": 0.7, "stream": True,
+                "max_tokens": 2000, "temperature": 0.7, "stream": True,
                 "chat_template_kwargs": {"enable_thinking": bool(think)}}   # thinking off = it starts answering right away
         if specs and not final:
             body["tools"] = specs
@@ -738,6 +743,8 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/tools":
                 return self.send({"tools": [{"name": n, "about": TOOLS[n][1], "on": v} for n, v in tools_enabled().items()], "log": tool_log[-40:],
                                   "mine": custom_tools.load(), "allowed": read_env().get("TOOL_ALLOWED", "")})
+            if p == "/api/system":
+                return self.send({"system": system_prompt(), "default": DEFAULT_SYSTEM})
             if p == "/api/textlog":
                 return self.send(text_log())
         except Exception as e:
@@ -822,6 +829,11 @@ class H(BaseHTTPRequestHandler):
                     http("DELETE", f"http://127.0.0.1:8083/v1/audio/voices/{name}")
                 except Exception:
                     pass
+                return self.send({"ok": True})
+            if p == "/api/system":
+                st = load(STATE, {})
+                st["system"] = str(b.get("system", "")).strip()
+                save(STATE, st)
                 return self.send({"ok": True})
             if p == "/api/mytool/save":
                 return self.send(custom_tools.save(b))
