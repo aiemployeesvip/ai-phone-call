@@ -704,8 +704,15 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         p, q = self.route(), self.q()
         try:
-            if p == "/":
-                return self.send(PAGE, ctype="text/html; charset=utf-8")
+            if p == "/":   # always the latest page (no stale copy after an update)
+                body = PAGE.encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if p == "/api/status":
                 env = read_env()
                 return self.send({"servers": server_info(), "textnow": env.get("TEXTNOW_BOT") == "1", "calls": env.get("CALLS_ON") == "1",
@@ -782,8 +789,13 @@ class H(BaseHTTPRequestHandler):
                     raise ValueError("That isn't a brain file in your models folder.")
                 in_use = os.path.realpath(engines().get("brain", {}).get("model", "") or "/none") == path or \
                     server_info()["brain"]["model"] == os.path.basename(path)
-                if in_use:
+                if in_use and not b.get("force"):
                     raise ValueError("That brain is in use. Switch to another one first, then delete this one.")
+                if in_use:   # asked to delete the running brain: stop it first and forget it
+                    server_action("brain", "stop")
+                    e = engines()
+                    e.get("brain", {}).pop("model", None)
+                    save(ENGINES, e)
                 gb = round(os.path.getsize(path) / 1e9, 2)
                 os.unlink(path)
                 parent = os.path.dirname(path)
