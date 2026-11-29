@@ -95,7 +95,10 @@ def save_pid(name, pid):
 def launch(name, args, extra_env=None):
     """Start a server in the background (it keeps running after this script ends)."""
     os.makedirs(LOGS, exist_ok=True)
-    log = open(os.path.join(LOGS, f"{name}.log"), "w")
+    path = os.path.join(LOGS, f"{name}.log")
+    if os.path.exists(path):   # keep the last run's log (handy after a crash)
+        os.replace(path, os.path.join(LOGS, f"{name}.prev.log"))
+    log = open(path, "w")
     kw = {"stdout": log, "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL, "env": {**os.environ, **(extra_env or {})}}
     if platform.system() == "Windows":
         kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
@@ -162,7 +165,9 @@ def start_brain():
     ngl = 0 if cpu else int(env("BONSAI_NGL", str(be.get("ngl") or 99)))
     while ngl >= 0:
         p = launch("brain", [server, "-m", model, "--host", "127.0.0.1", "--port", "8082", "-ngl", str(ngl),
-                             "-c", env("BONSAI_CTX", str(engines().get("brain", {}).get("ctx") or 8192)), "-np", "1", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"],
+                             "-c", env("BONSAI_CTX", str(engines().get("brain", {}).get("ctx") or 8192)), "-np", "1", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0",
+                             # a long chat drops its oldest part instead of failing, and reuses the cached rest (KV shifting)
+                             "--context-shift", "--cache-reuse", "256"],
                    {"CUDA_VISIBLE_DEVICES": ""} if cpu else None)
         if wait(p, 8082, 300):
             return f"up ({os.path.basename(model)}, {'on the CPU' if cpu else f'{ngl} GPU layers'})"

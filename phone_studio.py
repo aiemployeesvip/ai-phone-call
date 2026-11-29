@@ -391,6 +391,27 @@ def register(name):
                                                      "ref_text": open(txt).read().strip() if os.path.exists(txt) else ""})
 
 
+def keep_alive():
+    """If a server that was running dies (e.g. the GPU ran out of memory), start it again."""
+    was = {}
+    while True:
+        time.sleep(10)
+        try:
+            info = server_info()
+        except Exception:
+            continue
+        for name in ("brain", "voice", "ears"):
+            up_now = info[name]["up"]
+            if was.get(name) and not up_now and engines().get(name, {}).get("engine") != "custom":
+                print(f"{name} stopped by itself: restarting it", flush=True)
+                try:
+                    server_action(name, "start")
+                    up_now = server_info()[name]["up"]
+                except Exception as e:
+                    print(f"couldn't restart {name}: {e}", flush=True)
+            was[name] = up_now
+
+
 def keep_registered():
     while True:
         info = voice_info()
@@ -412,8 +433,15 @@ def voice_url():
 def speak(text, voice=None):
     # cap the length (~twice normal speaking time, 12 codec frames a second): short lines can otherwise run on
     frames = int((len(text) / 12 * 2 + 2) * 12)
-    return jpost(voice_url(), {"input": text, "voice": voice or read_env().get("VOICE_NAME") or "ryan", "language": "English",
-                               "response_format": "wav", "max_new_tokens": min(900, max(48, frames))})[1]
+    # ask for streamed PCM (decoded in small pieces, like phone calls) and wrap it as WAV here: a one-shot "wav"
+    # request decodes the whole sentence at once, which needs up to ~1 GB of GPU memory for a long sentence
+    pcm = jpost(voice_url(), {"input": text, "voice": voice or read_env().get("VOICE_NAME") or "ryan", "language": "English",
+                              "response_format": "pcm", "max_new_tokens": min(900, max(48, frames))})[1]
+    import io, wave
+    b = io.BytesIO()
+    with wave.open(b, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000); w.writeframes(pcm)
+    return b.getvalue()
 
 
 def listen_file(audio):
@@ -520,6 +548,7 @@ def text_log(n=60):
 
 
 def chat(messages, use_tools=True, think=False):
+    messages = trim(messages)
     last = (messages[-1].get("content") if messages else "") or ""
     tool, arg = custom_tools.match(last)
     if tool:   # your own trigger typed in the chat: run the script directly
@@ -566,7 +595,20 @@ def chat(messages, use_tools=True, think=False):
     return {"reply": "(no answer)", "tools": used}
 
 
+def trim(messages, budget_chars=12000):
+    """Drop the oldest messages so the chat stays inside the brain's window (~3k tokens of history); always keep the latest."""
+    out, used = [], 0
+    for m in reversed(list(messages)):
+        n = len(str(m.get("content") or ""))
+        if out and used + n > budget_chars:
+            break
+        out.append(m)
+        used += n
+    return out[::-1]
+
+
 def chat_stream(messages, use_tools=True, think=False):
+    messages = trim(messages)
     """Like chat(), but yields events as they happen: {"type": "tool"|"delta"|"done"|"error", ...}.
     The brain's words stream out token by token (so the page can start speaking the first sentence right away)."""
     last = (messages[-1].get("content") if messages else "") or ""
@@ -787,5 +829,6 @@ PAGE = open(os.path.join(HERE, "phone_studio.html"), encoding="utf-8").read() if
 
 if __name__ == "__main__":
     threading.Thread(target=keep_registered, daemon=True).start()
+    threading.Thread(target=keep_alive, daemon=True).start()
     print(f"Phone Studio: http://127.0.0.1:{PORT}")
     Server(("127.0.0.1", PORT), H).serve_forever()
