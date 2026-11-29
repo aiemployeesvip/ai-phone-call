@@ -4,7 +4,7 @@
 [TextNow](https://www.textnow.com) number, and talks back in a natural voice, including one you clone by drag and drop.
 The brain, ears and voice all run on your own computer.
 
-![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)
+![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange)
 ![Windows | macOS | Linux](https://img.shields.io/badge/runs%20on-Windows%20%7C%20macOS%20%7C%20Linux-informational)
 ![8 GB VRAM](https://img.shields.io/badge/GPU-8%20GB%20VRAM-success)
 
@@ -194,4 +194,13 @@ Use it within TextNow's terms and your local laws on automated calls and texts, 
 [Motion Studio](https://github.com/aiemployeesvip/motion-studio)
 
 ## Licence
-AGPL-3.0 for this code. The engines and models keep their own licences.
+**PolyForm Noncommercial License 1.0.0** (see `LICENSE`).
+
+- **Free for noncommercial use:** personal projects, hobbies, study, research, teaching, and use by charities, schools,
+  public research groups and government bodies. You can change it and share your changes under the same licence.
+- **No commercial use.** Using it to make money, in a business, or in a paid product or service needs a separate
+  commercial licence from us: ask by opening an issue on this repository.
+- Copies downloaded before 28 November 2026 were released under AGPL-3.0 and stay under AGPL-3.0; this licence applies
+  from that date on.
+
+The engines and models keep their own licences. `patches/qwentts-talker-ctx.patch` changes qwentts.cpp (MIT licence).
