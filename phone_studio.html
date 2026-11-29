@@ -32,6 +32,13 @@ progress{width:160px}
 .toolnote{align-self:flex-start;font-size:12px;color:var(--muted);border-left:3px solid var(--accent);padding-left:8px}
 #mic.rec{background:var(--bad);color:#fff;border-color:var(--bad)}
 .seg{display:inline-flex;gap:0}.seg .b{border-radius:0}.seg .b:first-child{border-radius:8px 0 0 8px}.seg .b:last-child{border-radius:0 8px 8px 0}
+.captcha{max-width:980px;margin:8px auto 0;padding:10px 14px;border-radius:10px;background:var(--bad);color:#fff;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.captcha .b{background:#fff;color:#000}
+.tx{display:grid;grid-template-columns:260px 1fr;gap:12px;min-height:420px}@media(max-width:700px){.tx{grid-template-columns:1fr}}
+.tx .who{border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:520px}
+.tx .who>div{padding:9px 12px;border-top:1px solid var(--line);cursor:pointer}.tx .who>div:first-child{border-top:0}.tx .who>div.on{background:var(--soft)}
+.tx .thread{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:10px;padding:10px}
+.tx .msgs{flex:1;overflow:auto;max-height:440px;display:flex;flex-direction:column;gap:6px}
 .servers{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
 .srv{border:1px solid var(--line);border-radius:10px;padding:12px}.srv b{font-size:16px}
 #drop{border:2px dashed var(--line);border-radius:12px;padding:24px 16px;text-align:center;cursor:pointer;background:var(--soft)}#drop.over{border-color:var(--accent)}
@@ -40,10 +47,13 @@ label.l{display:block;margin-top:10px;font-size:14px}
 <header>
   <div class="top"><h1>📞 AI Phone Studio</h1><div class="pills" id="pills"></div>
     <label class="switch" title="On: the AI answers your TextNow texts and calls. Off: it leaves them for you."><input type="checkbox" id="tn"> Connected to TextNow</label></div>
-  <nav id="nav"><button data-t="chat" class="on">💬 Chat</button><button data-t="servers">🖥 Servers</button><button data-t="brain">🧠 Brain</button>
+  <div id="captcha" class="captcha" hidden>🛑 <b>TextNow wants you to prove you're human.</b> Texting is paused until you do the press-and-hold check.
+    <button class="b" id="showTn">Show TextNow</button></div>
+  <nav id="nav"><button data-t="chat" class="on">🤖 Chat</button><button data-t="texts">💬 Texts</button><button data-t="servers">🖥 Servers</button><button data-t="brain">🧠 Brain</button>
     <button data-t="voice">🔊 Voice</button><button data-t="ears">👂 Ears</button><button data-t="tools">🛠 Tools</button></nav>
 </header>
 <main>
+<div class="card" id="dlcard" hidden><h2>Downloads</h2><div class="list" id="dls"></div></div>
 <section class="tab on" id="t-chat"><div class="card">
   <div id="msgs"><div class="msg ai">Hi! Ask me anything. I'm the same brain that answers your phone. Turn on <b>Voice mode</b> to just talk.</div></div>
   <div class="row" style="margin-top:10px"><input type="text" id="say" class="grow" placeholder="Type a message, or turn on Voice mode and just talk">
@@ -60,6 +70,21 @@ label.l{display:block;margin-top:10px;font-size:14px}
     <div class="row" style="margin-top:6px"><button class="b go" id="sysSave">Save</button><button class="b" id="sysReset">Back to default</button><span id="sysMsg" class="muted"></span></div></details>
 </div></section>
 
+<section class="tab" id="t-texts">
+  <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Texts</h2>
+    <div class="row"><span class="muted" id="txState"></span><button class="b" id="txShow">Show TextNow window</button></div></div>
+    <p class="muted">Your TextNow conversations. Pick one to read it and reply yourself; the AI answers new texts by itself when "Answer texts" is on.
+      The TextNow window minimizes itself once you're signed in, and pops up if TextNow needs you.</p>
+    <div class="tx"><div class="who" id="txWho"><div class="muted">No texts yet.</div></div>
+      <div class="thread"><div class="muted" id="txWith">Pick a conversation</div><div class="msgs" id="txMsgs"></div>
+        <div class="row" style="margin-top:8px"><input type="text" id="txSay" class="grow" placeholder="Write a reply…" disabled><button class="b go" id="txSend" disabled>Send</button></div></div></div></div>
+  <div class="card"><h2>How the AI handles your phone</h2>
+    <div class="row"><label class="switch"><input type="checkbox" id="txBot"> Answer texts</label><label class="switch"><input type="checkbox" id="txCalls"> Answer calls</label></div>
+    <label class="l">How it texts <span class="muted">(its personality and style for texts)</span><textarea id="txSys" rows="3"></textarea></label>
+    <label class="l" style="max-width:260px">Reply length<select id="txLen"><option value="80">Short (a sentence or two)</option><option value="200">Normal</option><option value="500">Long</option><option value="1200">Very long</option></select></label>
+    <div class="row" style="margin-top:10px"><button class="b go" id="txSave">Save</button><span id="txMsg" class="muted"></span></div></div>
+</section>
+
 <section class="tab" id="t-servers"><div class="card"><h2>Servers</h2>
   <p class="muted">The four parts of AI Phone Call. Each runs on your computer. Pick CPU or GPU for each: on an 8 GB card, the brain and the voice on the GPU and the ears on the CPU is fastest.</p>
   <p class="muted" id="gpuline"></p>
@@ -68,13 +93,24 @@ label.l{display:block;margin-top:10px;font-size:14px}
   <pre id="log" style="margin-top:10px">…</pre></div></section>
 
 <section class="tab" id="t-brain"><div class="card"><h2>Your brains</h2><p class="muted">GGUF models on this computer. The one in use answers chats, texts and calls.</p><div class="list" id="brains"></div></div>
+  <div class="card"><h2>LoRA adapters</h2><p class="muted">Small add-ons that change how the brain behaves (style, uncensoring, a skill). Tick the ones to load with the brain in use,
+    set how strongly each applies (1.0 = as made), then Apply. A LoRA found next to your brain's file is marked <b>made for this brain</b>.</p>
+    <div class="list" id="loras"></div><div class="row" style="margin-top:8px"><button class="b go" id="loraApply">Apply (restarts the brain)</button><span id="loraMsg" class="muted"></span></div></div>
   <div class="card"><h2>Add a brain from Hugging Face</h2>
     <div class="row"><input type="search" id="bq" class="grow" placeholder="Search, e.g. Bonsai, Qwen3 8B, Llama 3.1 8B, Gemma"><button class="b go" id="bsearch">Search</button></div>
     <p class="muted">Pick a file that fits your GPU: about 1 GB less than your VRAM (an 8 GB card: files up to ~6–7 GB). Q4_K_M is the usual sweet spot.</p>
     <div class="list" id="bres"></div></div>
-  <div class="card" id="dlcard" hidden><h2>Downloads</h2><div class="list" id="dls"></div></div></section>
+</section>
 
 <section class="tab" id="t-voice"><div class="card"><h2>Voice engine</h2><div class="list" id="vengine"></div></div>
+  <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Installed voice models</h2><button class="b" onclick="loadModels(true)">↻ Look again</button></div>
+    <p class="muted">Every text-to-speech model found on this computer. Use one, or delete what you don't need.</p><div class="list" id="vModels"><div class="muted">Looking…</div></div></div>
+  <div class="card"><h2>Sound effects voice <span class="muted">(laughs, sighs, gasps)</span></h2>
+    <p class="muted">A second voice model, Chatterbox Turbo, that <b>performs</b> sound cues instead of reading them: when the brain writes <code>[laugh]</code>,
+      <code>[chuckle]</code>, <code>[sigh]</code>, <code>[gasp]</code>, that sentence is spoken by this model in a cloned voice, with a real laugh. Everything else stays on the main voice.</p>
+    <div id="sfxBox" class="muted">Looking…</div></div>
+  <div class="card"><h2>Add a Qwen3-TTS model from Hugging Face</h2><p class="muted">GGUF talkers for the built-in engine: "base" clones voices, "customvoice" has named voices. Q4_K_M is small and fast.</p>
+    <div class="row"><input type="search" id="qq" class="grow" placeholder="Search, e.g. 0.6b, 1.7b, customvoice"><button class="b go" id="qsearch">Search</button></div><div class="list" id="qres"></div></div>
   <div class="card"><h2>Voices</h2><p class="warn" id="clonewarn" hidden>The built-in voice is in "named voices" mode, which can't clone. Switch it to <b>clone mode</b> above.</p>
     <div class="list" id="voices"></div><label class="l">Test sentence<input type="text" id="testline" value="Hi, thanks for calling. How can I help you today?"></label></div>
   <div class="card"><h2>Clone a voice (Qwen3-TTS, clone mode)</h2>
@@ -89,6 +125,10 @@ label.l{display:block;margin-top:10px;font-size:14px}
     <div class="row"><input type="url" id="vurl" class="grow" placeholder="http://127.0.0.1:8880"><button class="b" id="vcustom">Use it</button></div></div></section>
 
 <section class="tab" id="t-ears"><div class="card"><h2>Ears (speech-to-text)</h2><div class="list" id="eengine"></div></div>
+  <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Installed ears models</h2><button class="b" onclick="loadModels(true)">↻ Look again</button></div>
+    <p class="muted">Every speech-to-text model found on this computer. Use one, or delete what you don't need.</p><div class="list" id="eModels"><div class="muted">Looking…</div></div></div>
+  <div class="card"><h2>Add an NVIDIA speech model from Hugging Face</h2><p class="muted">GGUF models for the built-in NVIDIA engine (nemo-speech.cpp): Nemotron, Parakeet, Canary.</p>
+    <div class="row"><input type="search" id="nq" class="grow" placeholder="Search, e.g. nemotron speech, parakeet, canary"><button class="b go" id="nsearch">Search</button></div><div class="list" id="nres"></div></div>
   <div class="card"><h2>Add Whisper from Hugging Face</h2><p class="muted">faster-whisper models, any size or language. "tiny"/"base" are fastest; "small"/"medium" hear better. Runs on the CPU.</p>
     <div class="row"><input type="search" id="eq" class="grow" placeholder="Search, e.g. small, medium.en, large-v3, distil"><button class="b go" id="esearch">Search</button></div><div class="list" id="eres"></div></div>
   <div class="card"><h2>Use your own speech-to-text server</h2><p class="muted">Needs <code>/v1/audio/transcriptions</code> (and <code>/v1/audio/transcriptions/realtime</code> for phone calls).</p>
@@ -124,12 +164,13 @@ const api=async(p,b,raw)=>{const r=await fetch(p,b===undefined?{}:{method:'POST'
 const say=e=>alert(e.message||e);let st={};
 // tabs
 $('nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
-  document.querySelectorAll('section.tab').forEach(s=>s.classList.toggle('on',s.id==='t-'+b.dataset.t));({brain:loadBrains,tools:loadTools,servers:loadLog}[b.dataset.t]||(()=>{}))()};
+  document.querySelectorAll('section.tab').forEach(s=>s.classList.toggle('on',s.id==='t-'+b.dataset.t));({brain:()=>{loadBrains();loadLoras()},tools:loadTools,servers:loadLog,texts:loadTexts,voice:()=>loadModels(),ears:()=>loadModels()}[b.dataset.t]||(()=>{}))()};
 // ---- status + header
-const NAMES={brain:'Brain',voice:'Voice',ears:'Ears',phone:'Phone bridge'};
+const NAMES={brain:'Brain',voice:'Voice',ears:'Ears',phone:'Phone bridge',sfx:'Sound effects'};
 async function status(){try{st=await api('/api/status')}catch{return}
   $('pills').innerHTML=Object.entries(st.servers).filter(([k])=>NAMES[k]).map(([k,v])=>`<span class="dot${v.up?' on':''}" title="${esc(v.model)}"><i></i>${NAMES[k]}</span>`).join('');
   if(document.activeElement!==$('tn'))$('tn').checked=st.textnow;
+  captchaAlert(!!st.captcha);
   const g=st.servers.gpu;$('gpuline').textContent=g?`GPU memory: ${(g.used/1024).toFixed(1)} of ${(g.total/1024).toFixed(1)} GB used`:'No NVIDIA GPU found: everything runs on the CPU.';
   if(!document.querySelector('#srvs input:focus'))$('srvs').innerHTML=Object.entries(st.servers).filter(([k])=>NAMES[k]).map(([k,v])=>`<div class="srv"><b>${NAMES[k]}</b> <span class="dot${v.up?' on':''}" style="font-size:12px"><i></i>${v.up?'running':'stopped'}</span>
     <div class="muted">port ${v.port} · ${esc(v.model)||'—'}</div>
@@ -199,9 +240,43 @@ function junk(t){const w=(t.toLowerCase().match(/[a-z']+/g)||[]);if(!w.length)re
   if(w.length===1&&(FILLERS.has(w[0])||w[0].length<2))return true;
   return /thanks? (you )?(so much )?for watching|subscribe|see you (next time|in the next)|^\W*(you|thank you)\W*$/i.test(t)}
 $('voiceMode').onchange=()=>$('voiceMode').checked?voiceOn():voiceOff();
+// ---- texts
+let txData={convos:[]},txSel=null,captchaWas=false;
+async function loadTexts(){try{txData=await api('/api/texts')}catch{return}const C=txData.convos;
+  $('txWho').innerHTML=C.map((c,i)=>`<div class="${c.who===txSel?'on':''}" onclick="pickTx(${i})"><b>${esc(c.who)}</b><div class="muted">${c.last.dir==='out'?'You/AI: ':''}${esc(c.last.text).slice(0,60)}</div><div class="muted" style="font-size:11px">${esc(c.last.at)}</div></div>`).join('')||'<div class="muted">No texts yet.</div>';
+  if(txSel)showTx();const st=txData.settings;
+  if(!document.querySelector('#t-texts textarea:focus, #t-texts select:focus')){$('txBot').checked=st.bot;$('txCalls').checked=st.calls;if(!$('txSys').dataset.edited)$('txSys').value=st.system;
+    $('txLen').value=[80,200,500,1200].reduce((a,b)=>Math.abs(b-st.max_tokens)<Math.abs(a-st.max_tokens)?b:a)}
+  $('txState').textContent=txData.captcha.on?'🛑 waiting for the CAPTCHA':''}
+function pickTx(i){txSel=txData.convos[i].who;$('txSay').disabled=$('txSend').disabled=false;loadTexts()}
+function showTx(){const c=txData.convos.find(x=>x.who===txSel);if(!c)return;$('txWith').innerHTML=`<b>${esc(c.who)}</b>`;
+  const box=$('txMsgs'),atEnd=box.scrollTop+box.clientHeight>=box.scrollHeight-20;
+  box.innerHTML=c.messages.map(m=>`<div class="msg ${m.dir==='in'?'ai':'me'}" title="${esc(m.at)}">${esc(m.text)}</div>`).join('');if(atEnd)box.scrollTop=1e9}
+$('txSend').onclick=async()=>{const text=$('txSay').value.trim();if(!text)return;try{await api('/api/texts/send',{to:txSel,text});$('txSay').value='';$('txMsg').textContent='';setTimeout(loadTexts,4000)}catch(e){say(e)}};
+$('txSay').onkeydown=e=>{if(e.key==='Enter')$('txSend').click()};$('txSys').oninput=()=>$('txSys').dataset.edited=1;
+$('txSave').onclick=async()=>{try{await api('/api/texts/settings',{bot:$('txBot').checked,calls:$('txCalls').checked,system:$('txSys').value,max_tokens:+$('txLen').value});
+  delete $('txSys').dataset.edited;$('txMsg').textContent='Saved. The phone bridge restarted with your settings.';status()}catch(e){say(e)}};
+const showTn=()=>api('/api/textnow/show',{}).catch(say);$('txShow').onclick=showTn;$('showTn').onclick=showTn;
+// CAPTCHA alert: banner on every tab, a sound, and a desktop notification
+function beep(){try{const c=new AudioContext(),o=c.createOscillator(),g=c.createGain();o.frequency.value=880;o.connect(g);g.connect(c.destination);g.gain.setValueAtTime(.25,c.currentTime);
+  o.start();o.stop(c.currentTime+.25);setTimeout(()=>{const o2=c.createOscillator();o2.frequency.value=660;o2.connect(g);o2.start();o2.stop(c.currentTime+.25)},300)}catch{}}
+function captchaAlert(on){$('captcha').hidden=!on;if(on&&!captchaWas){beep();
+  if('Notification'in window){const n=()=>new Notification('TextNow needs you',{body:'Do the press-and-hold check in the TextNow window. Texting is paused.'});
+    Notification.permission==='granted'?n():Notification.requestPermission().then(p=>p==='granted'&&n())}}captchaWas=on}
+if('Notification'in window&&Notification.permission==='default')document.addEventListener('click',()=>Notification.requestPermission(),{once:true});
+setInterval(()=>{if(document.querySelector('#t-texts.on'))loadTexts()},4000);
 // ---- brain
 async function loadBrains(){const L=await api('/api/brains'),cur=st.servers?.brain?.model||'';
   $('brains').innerHTML=L.map(b=>`<div><div><b>${esc(b.name)}</b>${cur===b.name?'<span class="tag">in use</span>':''}<div class="muted">${b.gb} GB</div></div>${cur===b.name?`<button class="b" onclick="delBrain('${esc(b.path.replace(/\\/g,'\\\\'))}','${esc(b.name)}',true)">🗑 Delete</button>`:`<div class="row"><button class="b go" onclick="useBrain(this,'${esc(b.path.replace(/\\/g,'\\\\'))}')">Use</button><button class="b" onclick="delBrain('${esc(b.path.replace(/\\/g,'\\\\'))}','${esc(b.name)}')">🗑 Delete</button></div>`}</div>`).join('')||'<div class="muted">None yet. Add one below.</div>'}
+let LORA={loras:[],using:[],brain:''};
+async function loadLoras(){LORA=await api('/api/loras');const dir=LORA.brain.replace(/[\\/][^\\/]*$/,'');
+  $('loras').innerHTML=LORA.loras.map((l,i)=>{const u=LORA.using.find(x=>x.path===l.path),mine=l.folder===dir;
+    return `<div><div><label><input type="checkbox" class="lchk" data-i="${i}" ${u?'checked':''}> <b>${esc(l.name)}</b></label>${mine?' <span class="tag">made for this brain</span>':''}${u?' <span class="tag" style="background:var(--accent)">loaded</span>':''}
+      <div class="muted">${l.mb} MB · ${esc(l.folder)}</div></div><label class="muted">strength <input type="number" class="lscale" data-i="${i}" min="0" max="2" step="0.1" value="${u?u.scale:1}" style="width:70px"></label></div>`}).join('')
+    ||'<div class="muted">No LoRA files found. Download one from a brain\'s files below (marked LoRA).</div>'}
+$('loraApply').onclick=async()=>{const picked=[...document.querySelectorAll('.lchk')].filter(c=>c.checked).map(c=>({path:LORA.loras[c.dataset.i].path,scale:+document.querySelector(`.lscale[data-i="${c.dataset.i}"]`).value||1}));
+  $('loraApply').disabled=true;$('loraMsg').textContent='Restarting the brain with '+(picked.length?picked.length+' LoRA…':'no LoRA…');
+  try{const r=await api('/api/loras',{loras:picked});$('loraMsg').textContent=r.out.split('\n').pop()}catch(e){$('loraMsg').textContent=e.message}$('loraApply').disabled=false;loadLoras();status()}
 async function delBrain(path,name,running){if(!confirm(running?`${name} is the brain that's running now. Stop it and delete the file? (Texts and calls won't be answered until you pick another brain.)`:`Delete ${name}? This removes the file from your computer.`))return;
   try{const r=await api('/api/brain/delete',{path,force:!!running});say(`Deleted ${name} (freed ${r.freed_gb} GB).`)}catch(e){say(e)}loadBrains()}
 async function useBrain(btn,path){btn.disabled=true;btn.textContent='Loading… (about a minute)';try{await api('/api/use',{role:'brain',model:path})}catch(e){say(e)}status();loadBrains()}
@@ -209,14 +284,21 @@ $('bsearch').onclick=async()=>{$('bres').innerHTML='<div class="muted">Searching
   $('bres').innerHTML=L.map(m=>`<div><div><b>${esc(m.id)}</b><div class="muted">⬇ ${m.downloads.toLocaleString()} · ♥ ${m.likes}</div></div><button class="b" onclick="files(this,'${esc(m.id)}')">Show files</button></div>`).join('')||'<div class="muted">Nothing found.</div>'}catch(e){say(e)}};
 $('bq').onkeydown=e=>{if(e.key==='Enter')$('bsearch').click()};
 async function files(btn,repo){btn.disabled=true;const L=await api('/api/hf/files?repo='+encodeURIComponent(repo));const box=document.createElement('div');box.style.cssText='flex-basis:100%;padding-left:12px';
-  box.innerHTML=L.map(f=>`<div class="row" style="justify-content:space-between;padding:4px 0"><span>${esc(f.file)} <span class="muted">${f.gb} GB</span></span><button class="b go" onclick="dl(this,{kind:'brain',repo:'${esc(repo)}',file:'${esc(f.file)}'})">Download</button></div>`).join('')||'<span class="muted">No GGUF files.</span>';btn.parentElement.append(box)}
+  box.innerHTML=L.map(f=>`<div class="row" style="justify-content:space-between;padding:4px 0"><span>${esc(f.file)} <span class="muted">${f.gb} GB</span>${f.lora?' <span class="tag" style="background:var(--accent)">LoRA</span>':''}</span><button class="b go" onclick="dl(this,{kind:'brain',repo:'${esc(repo)}',file:'${esc(f.file)}'})">Download</button></div>`).join('')||'<span class="muted">No GGUF files.</span>';btn.parentElement.append(box)}
 async function dl(btn,spec){btn.disabled=true;btn.textContent='Downloading…';try{await api('/api/download',spec);$('dlcard').hidden=false;status()}catch(e){say(e)}}
+const DLSPEED={};
 function renderDownloads(){const D=st.downloads||[];$('dlcard').hidden=!D.length;$('dls').innerHTML=D.map(d=>`<div><span>${esc(d.name)} <span class="muted">${d.state}${d.error?': '+esc(d.error):''}</span></span>
-  ${d.state==='downloading'&&d.total?`<progress max="${d.total}" value="${d.done}"></progress> <span class="muted">${(d.done/1e9).toFixed(2)} / ${(d.total/1e9).toFixed(2)} GB</span>`:''}
+  ${d.state==='downloading'&&d.total?(()=>{const k=d.id,now=Date.now(),prev=DLSPEED[k];let sp=prev?.sp||0;if(prev&&now>prev.t)sp=Math.max(0,(d.done-prev.done)/((now-prev.t)/1000))*0.5+(prev.sp||0)*0.5;DLSPEED[k]={t:now,done:d.done,sp};
+    const pct=(d.done/d.total*100),left=sp>0?(d.total-d.done)/sp:0;
+    return `<div style="flex-basis:100%"><div style="height:10px;background:var(--line);border-radius:99px;overflow:hidden"><div style="height:100%;width:${pct.toFixed(1)}%;background:var(--accent)"></div></div>
+      <span class="muted">${pct.toFixed(1)}% · ${(d.done/1e9).toFixed(2)} of ${(d.total/1e9).toFixed(2)} GB${sp?` · ${(sp/1e6).toFixed(1)} MB/s · about ${left>90?Math.round(left/60)+' min':Math.round(left)+' s'} left`:''}</span></div>`})():''}
   ${d.state==='done'&&d.kind==='brain'?`<button class="b go" onclick="useBrain(this,'${esc((d.path||'').replace(/\\/g,'\\\\'))}')">Use it</button>`:''}
   ${d.state==='done'&&d.kind==='piper'?`<button class="b go" onclick="useVoice(this,{engine:'piper',model:'${esc((d.path||'').replace(/\\/g,'\\\\'))}'})">Use it</button>`:''}
+  ${d.state==='done'&&d.kind==='qwen'&&/talker/.test(d.name)?`<button class="b go" onclick="useModel(this,'voice','qwen','${enc(d.path||'')}','')">Use it</button>`:''}
+  ${d.state==='done'&&d.kind==='nemo'?`<button class="b go" onclick="useModel(this,'ears','nemo','${enc(d.path||'')}','')">Use it</button>`:''}
   ${d.state==='done'&&d.kind==='whisper'?`<button class="b go" onclick="useEars(this,{engine:'whisper',model:'${esc(d.path)}'})">Use it</button>`:''}</div>`).join('');
-  if(D.some(d=>d.state==='done')&&document.querySelector('#t-brain.on'))loadBrains()}
+  if(D.some(d=>d.state==='done')&&document.querySelector('#t-brain.on'))loadBrains();
+  if(D.some(d=>d.state==='done'&&['qwen','nemo','piper','whisper'].includes(d.kind))&&document.querySelector('#t-voice.on,#t-ears.on'))loadModels(true)}
 // ---- voice
 function renderVoice(){const v=st.engines?.voice||{},eng=v.engine||'qwen';
   const row=(label,sub,on,act)=>`<div><div><b>${label}</b>${on?'<span class="tag">in use</span>':''}<div class="muted">${sub}</div></div>${on?'':act}</div>`;
@@ -240,6 +322,30 @@ $('psearch').onclick=async()=>{$('pres').innerHTML='<div class="muted">Searching
   $('pres').innerHTML=L.map(v=>`<div><div><b>${esc(v.key)}</b><div class="muted">${esc(v.lang)} · ${v.quality} · ${v.mb} MB</div></div>${v.have?`<button class="b go" onclick="useVoice(this,{engine:'piper',model:'voices-piper/${esc(v.key)}.onnx'})">Use</button>`:`<button class="b" onclick="dl(this,{kind:'piper',key:'${esc(v.key)}'})">Download</button>`}</div>`).join('')||'<div class="muted">Nothing found.</div>'}catch(e){say(e)}};
 $('pq').onkeydown=e=>{if(e.key==='Enter')$('psearch').click()};
 $('vcustom').onclick=e=>useVoice(e.target,{engine:'custom',url:$('vurl').value});
+// ---- installed models (found on this computer) + sound effects voice
+let MODELS={voice:[],ears:[],sfx:null,using:{}};
+const enc=s=>esc(String(s).replace(/\\/g,'\\\\'));
+async function loadModels(refresh){try{MODELS=await api('/api/models'+(refresh?'?refresh=1':''))}catch{return}const U=MODELS.using;
+  const row=(m,role,inUse)=>`<div><div><b>${esc(m.name)}</b>${inUse?'<span class="tag">in use</span>':''}<div class="muted">${esc(m.kind)} · ${m.mb} MB · ${esc(m.path)}</div></div>
+    <div class="row">${inUse?'':`<button class="b go" onclick="useModel(this,'${role}','${m.engine}','${enc(m.path)}','${enc(m.model||'')}')">Use</button>`}<button class="b" onclick="delModel('${enc(m.path)}','${enc(m.name)}')">🗑 Delete</button></div></div>`;
+  $('vModels').innerHTML=MODELS.voice.map(m=>row(m,'voice',(U.voice.engine||'qwen')===m.engine&&(U.voice.model===m.path||(m.engine==='qwen'&&!U.voice.model&&((U.voice.mode==='clone')===/base/.test(m.name)))))).join('')||'<div class="muted">No voice models found. Add one below.</div>';
+  $('eModels').innerHTML=MODELS.ears.map(m=>row(m,'ears',(U.ears.engine||'nemo')===m.engine&&(U.ears.model===(m.model||m.path)||(m.engine==='nemo'&&!U.ears.model)))).join('')||'<div class="muted">No ears models found. Add one below.</div>';
+  const sx=MODELS.sfx,cfg=U.sfx||{};
+  $('sfxBox').innerHTML=sx?`<div class="row"><label class="switch"><input type="checkbox" id="sfxOn" ${cfg.on?'checked':''}> Use the sound effects voice</label>
+      <label class="muted">Voice <select id="sfxVoice" style="width:auto">${sx.voices.concat((st.clones||[]).map(c=>c.name)).filter((v,i,a)=>a.indexOf(v)===i).map(v=>`<option ${cfg.voice===v?'selected':''}>${esc(v)}</option>`).join('')}</select></label>
+      <button class="b" id="sfxTest">▶ Test a laugh</button></div><p class="muted" style="margin:6px 0 0">Runs on the ${(cfg.device||'cpu').toUpperCase()} (switch it in the Servers tab). The first sound takes ~20 s while it loads.</p>`
+    :'Chatterbox Turbo isn\'t set up on this computer yet. See "Sound effects voice" in the README.';
+  if(sx){$('sfxOn').onchange=()=>api('/api/sfx',{on:$('sfxOn').checked,voice:$('sfxVoice').value}).then(status).catch(say);
+    $('sfxVoice').onchange=()=>api('/api/sfx',{voice:$('sfxVoice').value}).catch(say);
+    $('sfxTest').onclick=async e=>{e.target.disabled=true;e.target.textContent='Making it… (first time ~20 s)';try{const b=await api('/api/speak',{text:'Oh my gosh [laugh] that is so funny!'});new Audio(URL.createObjectURL(b)).play()}catch(x){say(x)}e.target.disabled=false;e.target.textContent='▶ Test a laugh'}}}
+async function useModel(btn,role,engine,path,model){btn.disabled=true;btn.textContent='Switching…';try{await api('/api/models/use',{role,engine,path,model})}catch(e){say(e)}status();loadModels()}
+async function delModel(path,name){if(!confirm(`Delete ${name}? This removes it from your computer.`))return;try{await api('/api/models/delete',{path})}catch(e){say(e)}loadModels(true)}
+function hfFinder(inp,btn,out,kind){$(btn).onclick=async()=>{$(out).innerHTML='<div class="muted">Searching…</div>';try{const L=await api(`/api/hf/search?kind=${kind}&q=`+encodeURIComponent($(inp).value));
+  $(out).innerHTML=L.map(m=>`<div><div><b>${esc(m.id)}</b><div class="muted">⬇ ${m.downloads.toLocaleString()}</div></div><button class="b" onclick="hfFiles(this,'${esc(m.id)}','${kind}')">Show files</button></div>`).join('')||'<div class="muted">Nothing found.</div>'}catch(e){say(e)}};
+  $(inp).onkeydown=e=>{if(e.key==='Enter')$(btn).click()}}
+async function hfFiles(btn,repo,kind){btn.disabled=true;const L=await api(`/api/hf/files?kind=${kind}&repo=`+encodeURIComponent(repo));const box=document.createElement('div');box.style.cssText='flex-basis:100%;padding-left:12px';
+  box.innerHTML=L.map(f=>`<div class="row" style="justify-content:space-between;padding:4px 0"><span>${esc(f.file)} <span class="muted">${f.gb} GB</span></span><button class="b go" onclick="dl(this,{kind:'${kind}',repo:'${esc(repo)}',file:'${esc(f.file)}'})">Download</button></div>`).join('')||'<span class="muted">No GGUF files.</span>';btn.parentElement.append(box)}
+hfFinder('qq','qsearch','qres','qwen');hfFinder('nq','nsearch','nres','nemo');
 // ---- ears
 function renderEars(){const v=st.engines?.ears||{},eng=v.engine||'nemo';
   const row=(label,sub,on,act)=>`<div><div><b>${label}</b>${on?'<span class="tag">in use</span>':''}<div class="muted">${sub}</div></div>${on?'':act}</div>`;

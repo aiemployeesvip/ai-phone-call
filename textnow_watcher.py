@@ -233,6 +233,22 @@ def desktop_notify(title, body, urgent=False, app="TextNow watcher"):
         pass
 
 
+MINIMIZE = os.environ.get("TEXTNOW_MINIMIZE", "1") != "0"   # tuck the TextNow window away once you're signed in
+OUTBOX = Path(__file__).with_name("outbox.jsonl")             # AI Phone Studio drops texts to send here
+
+
+def window_state(page, state):
+    """'minimized' or 'normal' for the TextNow window (it keeps working minimized: the page is laid out virtually)."""
+    try:
+        cdp = page.context.new_cdp_session(page)
+        wid = cdp.send("Browser.getWindowForTarget")["windowId"]
+        cdp.send("Browser.setWindowBounds", {"windowId": wid, "bounds": {"windowState": state}})
+        cdp.detach()
+        return True
+    except Exception:
+        return False
+
+
 def find_textnow_page(browser):
     for ctx in browser.contexts:
         for page in ctx.pages:
@@ -537,6 +553,8 @@ class Bot:
                 self.queue.put(item)
             self.report_captcha()
             desktop_notify("TextNow is back", f"Thanks! Sending {len(held)} held text(s) now." if held else "Texting resumed.", app="AI Staff")
+            if MINIMIZE:
+                window_state(page, "minimized")
             self.wake.set()
 
     def is_own_echo(self, who, text):
@@ -2209,6 +2227,7 @@ def watch():
 
             log("connected to Chrome")
             tracker, tracker_page = None, None
+            tucked = None   # None = not decided yet, True = minimized, False = shown for sign-in
             idle_call_ui, no_call_ui, call_logged = set(), 0, False
             last_unread = None
             prev = None
@@ -2238,8 +2257,26 @@ def watch():
                         except Exception:
                             pass
                     if not snap["convos"]:
+                        if MINIMIZE and re.search(r"/(login|signup|register)", page.url or "") and tucked is not False:
+                            window_state(page, "normal")   # you need to sign in or sign up: show it
+                            tucked = False
                         time.sleep(POLL_SECONDS)  # page is mid-redraw (or loading); wait for a full reading
                         continue
+                    if MINIMIZE and not tucked and not (bot and bot.captcha):
+                        if window_state(page, "minimized"):
+                            log("signed in: TextNow window minimized (it keeps working; it pops up if TextNow needs you)")
+                        tucked = True
+                    if bot and OUTBOX.exists():   # texts typed in AI Phone Studio's Texts tab
+                        try:
+                            lines = OUTBOX.read_text().splitlines()
+                            OUTBOX.unlink()
+                            for l in lines:
+                                o = json.loads(l)
+                                if o.get("to") and o.get("text"):
+                                    log(f"sending a text typed in AI Phone Studio to {o['to']}")
+                                    bot.reply(o["to"], o["text"])
+                        except Exception as e:
+                            log(f"couldn't read the outbox: {e}")
                     if snap.get("thread") and not snap["thread"]["with"]:
                         snap["thread"] = None
                     if prev is None:

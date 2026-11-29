@@ -100,10 +100,12 @@ issue if your setup differs.
 | Tab | What you can do |
 |---|---|
 | 💬 **Chat** | Talk to the brain. Type, or turn on **🎙 Voice mode**: it listens all the time, sends when you pause, and **speaks the answer while it's still being written** (sentence by sentence). It uses tools by itself. |
+| 💬 **Texts** | Your TextNow conversations in their own area: read them, reply yourself, and set how the AI answers texts (on/off, style, length). |
 | 🖥 **Servers** | Brain, voice, ears and the phone bridge: running or not, port, model, **CPU / GPU switch** for each, the brain's **GPU layers**, GPU memory used, **Start / Stop / Restart**, and each one's log. |
-| 🧠 **Brain** | Your GGUF models, and **search Hugging Face** for any other (Qwen, Llama, Gemma, Bonsai…). Download with a progress bar, then **Use** it. |
-| 🔊 **Voice** | Qwen3-TTS named voices or clone mode, **any Piper voice** from Hugging Face (hundreds, 40+ languages), or your own OpenAI-style server. Drag-and-drop **voice cloning**, **Test** and **Use for calls**. |
-| 👂 **Ears** | Nemotron (built in), **any faster-whisper model** from Hugging Face, or your own server. |
+| 🧠 **Brain** | Your GGUF models, and **search Hugging Face** for any other (Qwen, Llama, Gemma, Bonsai…). Download with a progress bar, **Use** it, **Delete** old ones, and attach **LoRA adapters** with a strength slider. |
+| 🔊 **Voice** | Every voice model already on your computer is found and listed (Use / Delete). Add Qwen3-TTS or Piper voices from Hugging Face, clone voices, and switch on a **sound-effects voice** (Chatterbox Turbo) that really laughs and sighs at `[laugh]` / `[sigh]`. |
+ Qwen3-TTS named voices or clone mode, **any Piper voice** from Hugging Face (hundreds, 40+ languages), or your own OpenAI-style server. Drag-and-drop **voice cloning**, **Test** and **Use for calls**. |
+| 👂 **Ears** | Every speech-to-text model on your computer is listed (Use / Delete): NVIDIA Nemotron, Parakeet or Canary (search Hugging Face for more), Whisper, or your own server. |
 | 🛠 **Tools** | **Make your own tools:** a Python or shell script started by any trigger you pick (`/weather`, `...`, `*`, `!todo`…). Plus the built-in tools, and a **text log** of every text, call and tool run. |
 
 | Servers | Brain from Hugging Face |
@@ -118,6 +120,17 @@ issue if your setup differs.
 Put the **brain and the voice on the GPU** and the **ears on the CPU** (Servers tab), keep **🧠 Think first** off, and give the brain as
 many GPU layers as still leave room for the voice (63 of 64 for Bonsai 27B on an RTX 4070 Laptop). Measured: the voice makes
 speech 6× faster than real time, and the answer starts playing about 3 s after you stop talking.
+
+### TextNow runs out of sight
+Once you're signed in, the TextNow window **minimizes itself** and keeps working (the page is laid out virtually, so it reads and
+sends texts while minimized). If TextNow asks you to prove you're human, the window pops up, AI Phone Studio shows a **red alert
+banner with a sound**, and you get a desktop notification. Texts wait until you've done the check, then go out.
+
+### Sound-effects voice (laughs, sighs)
+Like Motion Studio: switch on **Voice → Sound effects voice** and the brain may add `[laugh]`, `[chuckle]`, `[sigh]` or `[gasp]`.
+Those sentences are performed by **Chatterbox Turbo** in a cloned voice; everything else stays on the main voice. It needs a
+Python with `pip install chatterbox-tts` (set `CHATTERBOX_DIR`, or it uses `~/.local/share/ai-staff/chatterbox/venv`), runs on the
+CPU by default (about 2× real time), and loads on the first sound.
 
 ### Your own tools (text a trigger, run a script)
 

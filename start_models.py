@@ -33,7 +33,7 @@ DEFAULT = ["brain", "voice", "ears"]              # this project's needs
 LOGS = os.path.join(HOME, ".cache", "ai-models")
 STATE = os.path.join(LOGS, "pids.json")
 MODELS = os.environ.get("MODELS", os.path.join(HOME, "models"))
-PORTS = {"eyes": 8081, "brain": 8082, "voice": 8083, "ears": 8084}
+PORTS = {"eyes": 8081, "brain": 8082, "voice": 8083, "ears": 8084, "sfx": 8089}
 
 
 def env(name, default):
@@ -155,6 +155,12 @@ def start_bridge(role, name, port):
     return f"up ({e['engine']}: {os.path.basename(e['model'])})" if wait(p, port, 300) else "didn't start, see " + os.path.join(LOGS, f"{name}.log")
 
 
+def lora_args(be):
+    """LoRA adapters picked in AI Phone Studio's Brain tab: [{"path": ..., "scale": 1.0}, ...] -> --lora-scaled."""
+    ok = [l for l in be.get("loras") or [] if os.path.exists(l.get("path", ""))]
+    return ["--lora-scaled", ",".join(f"{l['path']}:{float(l.get('scale', 1.0))}" for l in ok)] if ok else []
+
+
 def start_brain():
     server = llama_server()
     model = env("BONSAI_MODEL", None) or engines().get("brain", {}).get("model") or first(f"{MODELS}/bonsai/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf", f"{MODELS}/bonsai/Ternary-Bonsai-2*-PTQ1_0.gguf")
@@ -167,10 +173,11 @@ def start_brain():
         p = launch("brain", [server, "-m", model, "--host", "127.0.0.1", "--port", "8082", "-ngl", str(ngl),
                              "-c", env("BONSAI_CTX", str(engines().get("brain", {}).get("ctx") or 8192)), "-np", "1", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0",
                              # a long chat drops its oldest part instead of failing, and reuses the cached rest (KV shifting)
-                             "--context-shift", "--cache-reuse", "256"],
+                             "--context-shift", "--cache-reuse", "256"] + lora_args(be),
                    {"CUDA_VISIBLE_DEVICES": ""} if cpu else None)
         if wait(p, 8082, 300):
-            return f"up ({os.path.basename(model)}, {'on the CPU' if cpu else f'{ngl} GPU layers'})"
+            lo = len(lora_args(be)) and len(be.get("loras") or [])
+            return f"up ({os.path.basename(model)}{f' + {lo} LoRA' if lo else ''}, {'on the CPU' if cpu else f'{ngl} GPU layers'})"
         stop(p)
         if cpu or not out_of_memory("brain"):
             return "didn't start, see " + os.path.join(LOGS, "brain.log")
@@ -210,7 +217,8 @@ def start_voice():
     server = env("TTS_SERVER", None) or first(f"~/qwentts.cpp/build/tts-server{EXE}", f"~/qwentts.cpp/build/Release/tts-server{EXE}")
     mdir = os.path.join(HOME, "qwentts.cpp", "models")
     clone = env("VOICE_MODE", env("TTS_VOICE_MODE", "")) == "clone" or e.get("mode") == "clone"
-    model = env("TTS_MODEL", None) or first(*([f"{mdir}/qwen-talker-0.6b-base-Q4_K_M.gguf"] if clone else
+    model = env("TTS_MODEL", None) or (e.get("model") if e.get("engine") == "qwen" and e.get("model") and os.path.exists(e.get("model")) else None) \
+        or first(*([f"{mdir}/qwen-talker-0.6b-base-Q4_K_M.gguf"] if clone else
                                                [f"{mdir}/qwen-talker-0.6b-customvoice-Q4_K_M.gguf", f"{mdir}/qwen-talker-0.6b-base-Q4_K_M.gguf"]))
     codec = env("TTS_CODEC", None) or first(f"{mdir}/qwen-tokenizer-12hz-Q4_K_M.gguf")
     if not server or not model or not codec:
@@ -256,7 +264,8 @@ def start_ears():
     server = env("EARS_SERVER", None) or first(f"~/nemo-speech.cpp/build/cuda-server/bin/nemo-speech{EXE}",
                                                f"~/nemo-speech.cpp/build/*/bin/nemo-speech{EXE}",
                                                f"~/nemo-speech.cpp/prebuilt/*/bin/nemo-speech{EXE}") or shutil.which("nemo-speech")
-    model = env("EARS_MODEL", None) or first("~/nemo-speech.cpp/models/nemotron-speech-streaming-en-0.6b*.gguf")
+    model = env("EARS_MODEL", None) or (e.get("model") if e.get("engine", "nemo") == "nemo" and e.get("model") and os.path.exists(e.get("model")) else None) \
+        or first("~/nemo-speech.cpp/models/nemotron-speech-streaming-en-0.6b*.gguf")
     if not server or not model:
         return "skipped: need nemo-speech.cpp and the Nemotron speech model in ~/nemo-speech.cpp/models"
     dev = "cuda" if e.get("device") == "gpu" else "cpu"
@@ -264,7 +273,25 @@ def start_ears():
     return f"up (on the {'GPU' if dev == 'cuda' else 'CPU'})" if wait(p, 8084, 180, need_healthy=False) else "didn't start, see " + os.path.join(LOGS, "ears.log")
 
 
-STARTERS = {"brain": start_brain, "eyes": start_eyes, "voice": start_voice, "ears": start_ears}
+def start_sfx():
+    """The sound-effects voice: Chatterbox Turbo performs [laugh] [sigh] [gasp]... in a cloned voice (port 8089)."""
+    e = engines().get("sfx", {})
+    cb = os.environ.get("CHATTERBOX_DIR") or os.path.join(HOME, ".local", "share", "ai-staff", "chatterbox")
+    py = e.get("python") or first(os.path.join(cb, "venv", "bin", "python"), os.path.join(cb, "venv", "Scripts", "python.exe"))
+    here = os.path.dirname(os.path.abspath(__file__))
+    script = os.path.join(here, "chatterbox_server.py")
+    if not py or not os.path.exists(script):
+        return "skipped: set up Chatterbox Turbo first (a Python with: pip install chatterbox-tts) - see the README"
+    voices = os.pathsep.join([os.path.join(here, "voices"), os.path.join(cb, "voices")])
+    extra = {"PORT": "8089", "CHATTERBOX_VOICES": voices}
+    if e.get("device", "cpu") == "cpu":
+        extra["CUDA_VISIBLE_DEVICES"] = ""
+    p = launch("sfx", [py, script], extra)
+    return f"up (on the {'CPU' if e.get('device', 'cpu') == 'cpu' else 'GPU'}; the model loads on the first sound)" \
+        if wait(p, 8089, 120, need_healthy=False) else "didn't start, see " + os.path.join(LOGS, "sfx.log")
+
+
+STARTERS = {"brain": start_brain, "eyes": start_eyes, "voice": start_voice, "ears": start_ears, "sfx": start_sfx}
 
 
 def main():
@@ -291,7 +318,10 @@ def main():
         json.dump(keep, open(STATE, "w")) if os.path.exists(STATE) else None
         return 0
     want = [a for a in args if a in STARTERS] or DEFAULT
-    for name in ("brain", "voice", "eyes", "ears"):   # brain first: it needs the most GPU memory
+    explicit = [a for a in args if a in STARTERS]
+    if not explicit and engines().get("sfx", {}).get("on"):
+        want = list(want) + ["sfx"]   # the sound-effects voice starts with the rest once it's switched on
+    for name in ("brain", "voice", "eyes", "ears", "sfx"):   # brain first: it needs the most GPU memory
         if name not in want:
             continue
         if answers(PORTS[name]) or not port_free(PORTS[name]):
