@@ -2089,7 +2089,7 @@ class CallSession:
         if not text or self.stop.is_set():
             return False
         body = {"input": text, "voice": VOICE_NAME, "language": "English", "response_format": "pcm",
-                "max_new_tokens": 600}
+                "max_new_tokens": 600, "seed": int(os.environ.get("VOICE_SEED", "1234")), "temperature": 0.6}   # steady voice
         req = urllib.request.Request(VOICE_URL, data=json.dumps(body).encode(),
                                      headers={"Content-Type": "application/json"})
         self.speaking.set()

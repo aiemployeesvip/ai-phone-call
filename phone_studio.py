@@ -436,7 +436,9 @@ def speak(text, voice=None):
     # ask for streamed PCM (decoded in small pieces, like phone calls) and wrap it as WAV here: a one-shot "wav"
     # request decodes the whole sentence at once, which needs up to ~1 GB of GPU memory for a long sentence
     pcm = jpost(voice_url(), {"input": text, "voice": voice or read_env().get("VOICE_NAME") or "ryan", "language": "English",
-                              "response_format": "pcm", "max_new_tokens": min(900, max(48, frames))})[1]
+                              "response_format": "pcm", "max_new_tokens": min(900, max(48, frames)),
+                              # same seed + a bit less randomness for every sentence, so the voice doesn't drift between sentences
+                              "seed": int(os.environ.get("VOICE_SEED", "1234")), "temperature": 0.6})[1]
     import io, wave
     b = io.BytesIO()
     with wave.open(b, "wb") as w:
