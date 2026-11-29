@@ -50,7 +50,7 @@ EVENTS_FILE = DATA_DIR / "events.jsonl"
 POLL_SECONDS = 1.0
 
 UNREAD_RE = re.compile(r"^\s*\((\d+)\)")
-CLOCK_RE = re.compile(r"^\d{1,2}:\d{2}\s?[AP]M$", re.I)  # new messages always show a clock time
+CLOCK_RE = re.compile(r"^(now|just now|\d{1,2}:\d{2}\s?[AP]M)$", re.I)  # new messages show "Now" for a minute, then a clock time
 # How a picture message might look in the conversation list (or an empty preview)
 PICTURE_PREVIEW_RE = re.compile(r"^\s*$|^\W*(image|photo|picture|pic|mms|attachment|gif|sent (an? )?(image|photo|picture|attachment))\b", re.I)
 
@@ -288,6 +288,8 @@ def detect_new_texts(prev, snap, known=None):
         known[c["sender"]] = (c["preview"], c["time"])
         if c["sender"] in handled or not CLOCK_RE.match(c["time"] or ""):
             continue  # skip ones already reported, and day-rollover changes like "Yesterday"
+        if before and before[0] == c["preview"] and re.match(r"(?i)(just )?now$", before[1] or ""):
+            continue  # same message: its time only changed from "Now" to a clock time
         if before != (c["preview"], c["time"]):
             events.append({"from": c["sender"], "text": c["preview"], "msg_time": c["time"],
                            "dir": "unknown", "source": "conversation_list",
